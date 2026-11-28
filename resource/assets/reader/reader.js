@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-License-Identifier: CC-BY-SA-4.0
 (()=>{
 'use strict';
 // The font setting's stacks, by `prefs.font`: three system stacks, then the bundled faces in

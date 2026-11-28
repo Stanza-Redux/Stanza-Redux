@@ -476,6 +476,8 @@ cargo run --example probe_catalog -- --acquire https://www.gutenberg.org/ebooks.
 Stanza Redux is licensed under the [GNU General Public License, version 2 or later](LICENSE.txt). The bundled Readium CSS
 and fonts retain their own license notices.
 
+Original artwork and other app-owned resources, including translations, icons, audio, and data, are licensed under [Creative Commons Attribution-ShareAlike 4.0 International](https://creativecommons.org/licenses/by-sa/4.0/) (`CC-BY-SA-4.0`). Third-party resources retain their own licenses and attribution.
+
 ## Localization and resources
 
 App-owned strings use generated `res::str` accessors in all 13 locale catalogs, including errors,

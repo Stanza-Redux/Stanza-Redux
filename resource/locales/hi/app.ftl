@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: CC-BY-SA-4.0
+
 app_title = Stanza Redux
 language_name = हिन्दी
 library = पुस्तकालय
