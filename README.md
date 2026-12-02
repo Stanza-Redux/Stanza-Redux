@@ -43,9 +43,9 @@ keys also work. Page turns slide; reduced-motion preferences disable the animati
 swipes return to the current page. Two columns require a viewport at least 640 points wide.
 Desktop View → Full Screen uses the platform's full-screen window mode.
 
-Day and `day-piece-webview` are git dependencies. To build against local checkouts, the ignored
-`.cargo/config.toml` patches both git sources to their paths; a build without that file fetches
-them from GitHub. Use `/opt/src/github/daybrite/day/target/debug/day` with these local checkouts.
+Day and `day-piece-webview` resolve from crates.io. For local framework development,
+use the ignored `.cargo/config.toml` to point Cargo at your checkouts and run the Day CLI
+built from the matching framework checkout.
 
 ## Synchronizing a library
 
@@ -633,16 +633,10 @@ STANZA_STOREFRONT=unrestricted cargo test --lib
 
 ## Release dependency policy
 
-Tagged App Fair releases use external Rust dependencies from crates.io and a checked-in
-`Cargo.lock`. First-party crates within this repository remain workspace/path dependencies.
-The tag workflow selects `day-deps: release`: it checks the lock with `cargo metadata --locked`,
-rejects Git/local source overrides, preserves every resolved version, and installs the published
-Day CLI matching the locked framework. It never updates or regenerates a release lock.
-Development/main and scheduled compatibility builds may resolve different versions.
+Keep external pre-1.0 Day crates at `"0.*"` and check in `Cargo.lock`.
+Dependabot proposes compatible updates daily. CI builds the checked-in crates.io lock on
+pushes, pull requests and releases. Before a release, stage the version or build-number
+change, run `git day-lock refresh`, review and stage `Cargo.lock`, then run `git day-lock check`.
+Committing or pushing requires the maintainer’s explicit permission.
 
-Prepare the release lock in a clean checkout without machine-local `.cargo` patches, run the
-app's tests against that crates.io graph, and include the validated lock in the release commit
-before tagging. Missing published dependencies must be released first; a Git fallback is not
-permitted. After local patched development, regenerate/validate the crates.io lock in isolation
-so the release does not inherit machine-local sources. App Fair submission rebuilds use the
-same pinned lock and CLI. Committing or pushing still requires the maintainer's permission.
+[Shared release policy and one-time hook setup](https://github.com/daybrite/actions/blob/v1/README.md#app-release-dependencies)

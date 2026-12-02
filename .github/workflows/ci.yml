@@ -1,8 +1,5 @@
 # Stanza Redux's CI: build every target the app declares, and run its walkthrough in every
 # language it ships (https://daybrite.dev/docs/ci). The shared Day workflow does the work.
-#
-# It runs on a push and on a pull request. The App Fair queue rebuilds the app from a tag
-# when it publishes, so there is nothing for a timer to catch.
 name: "Stanza-Redux"
 
 on:
@@ -13,14 +10,14 @@ on:
   # Marking a staged release Latest (see `release-mode` below) rebuilds the site against it.
   release:
     types: [released]
-  # Nightly, against the newest day release: what someone who builds this gets.
+  # Test compatibility with newly published Day crates nightly.
   schedule:
     - cron: "30 0 * * *" # 00:30 Eastern; staggered across daybrite.
       timezone: America/New_York
   workflow_dispatch:
     inputs:
       day-main:
-        description: Build against day's main branch instead of the newest release
+        description: Test compatibility with the Day main branch
         type: boolean
         default: false
 # The repository's own jobs run this checkout's code with a read-only token. The write grants
@@ -60,8 +57,6 @@ jobs:
       # The targets this app was scaffolded with. Add one with `day project add-target`, and
       # add it here too.
       targets: all
-      # Release tags use the checked-in crates.io lock unchanged; development can track main.
-      day-deps: ${{ startsWith(github.ref, 'refs/tags/') && 'release' || inputs.day-main && 'main' || 'auto' }}
       #targets: "windows-winui, macos-appkit, linux-gtk, linux-qt, ios-uikit, android-material, harmony-arkui, web-dom"
       target-packages: |
         windows-winui: webview2-runtime
