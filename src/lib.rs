@@ -1517,6 +1517,7 @@ fn reader(a: App) -> impl Piece {
             })
         })
         .half_sheet()
+        .dismiss_on_outside_tap()
         .unrouted(),
         cover(
             SettingsSheet {
@@ -1535,6 +1536,7 @@ fn reader(a: App) -> impl Piece {
             },
         )
         .sheet()
+        .dismiss_on_outside_tap()
         .unrouted(),
     ))
     .status_bar_hidden(|| HIDE_STATUS_BAR.get())
