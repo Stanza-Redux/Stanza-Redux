@@ -210,9 +210,9 @@ dependencies = [
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -554,7 +554,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-security",
  "psl",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "url",
 ]
 
@@ -621,9 +621,9 @@ checksum = "2c8cb46437df8eb9edca8a702ae0f24b0fb55a17104d7b80b8d80b5e1bbbff3e"
 
 [[package]]
 name = "day-piece-appfair"
-version = "0.1.0"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5fe9dc1c3908809157d1218d2324cc742c0f35e6e03742e3ad72da0900bd7144"
+checksum = "0fabc5d55c80ca41638c7053454e31aac417d614ccbe0f943c33d797ad1bc23e"
 dependencies = [
  "day-app",
  "day-build",
@@ -739,14 +739,15 @@ dependencies = [
 
 [[package]]
 name = "day-piece-webview"
-version = "0.5.3"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c37c872ec1bcce236cb4f0a96f1bd1ce580ebf6d98541db77c069692e76cf355"
+checksum = "4bda0f80f04ede2fad262e3ae1bced468077386dd39dc96d45f1d99aeb4e4f49"
 dependencies = [
  "cc",
  "day-async",
  "day-build",
  "day-core",
+ "day-localization-ui",
  "day-pieces",
  "day-reactive",
  "day-spec",
@@ -904,7 +905,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "tempfile",
  "uuid",
 ]
@@ -918,7 +919,7 @@ dependencies = [
  "day-sync",
  "day-webdav",
  "percent-encoding",
- "sha2 0.11.0",
+ "sha2 0.11.3",
  "uuid",
 ]
 
@@ -1259,9 +1260,9 @@ dependencies = [
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "fixed_decimal"
@@ -3353,9 +3354,9 @@ dependencies = [
 
 [[package]]
 name = "sha2"
-version = "0.11.0"
+version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "446ba717509524cb3f22f17ecc096f10f4822d76ab5c0b9822c5f9c284e825f4"
+checksum = "820083d430c52864bf834423fc988cbcf61685d6f9d22a765a64e3f6cfe3521c"
 dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
