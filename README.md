@@ -188,9 +188,11 @@ Each catalog has a stable `id`, an OPDS `url`, localized `name` and `description
 `locales` (BCP 47 language ranges). `enabled` defaults to true. Set it to false to withdraw a
 managed default; setting it back to true restores it on the next successful launch fetch.
 Catalogs the reader added or renamed remain theirs, and a reader-deleted default stays deleted.
-Downloaded books are unaffected. Both Gutenberg defaults (`project-gutenberg` and
-`gutenberg-ru`) are temporarily disabled for maintenance. Re-enable either by changing its
-`enabled` field to true and publishing the website.
+Downloaded books are unaffected. The top-level Project Gutenberg catalog
+(`project-gutenberg`) is enabled for every locale. The overlapping Russian-specific default
+(`gutenberg-ru`) is disabled; its configuration remains available for remote re-enablement.
+To suspend the top-level catalog during an outage, set its `enabled` field to false and
+publish the website; restore it by setting the field back to true.
 
 After editing the configuration, run:
 
