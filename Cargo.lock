@@ -355,7 +355,7 @@ dependencies = [
  "day-pieces",
  "day-platform-android",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-script",
  "day-spec",
  "day-toolkit-appkit",
@@ -413,7 +413,7 @@ dependencies = [
  "day-localization",
  "day-macros",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "inventory",
  "linkme",
@@ -439,7 +439,7 @@ version = "0.7.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e857f1037cf118095564f5d02a38d780d8a593224fbf3c93563caf2c2c309d01"
 dependencies = [
- "day-reactive 0.6.4",
+ "day-reactive",
  "fluent-bundle",
  "icu_calendar",
  "icu_casemap",
@@ -477,7 +477,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6526a0ebfff9291550d09773765d7133f71131f46ac0fcbc0df224ef44e3885"
 dependencies = [
  "day-async",
- "day-reactive 0.7.17",
+ "day-reactive",
  "day-spec",
 ]
 
@@ -487,7 +487,7 @@ version = "0.7.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e89305828bfce06c6217e608ee64a71b12149d986647f2d26b35fd27bbc9d24"
 dependencies = [
- "day-reactive 0.6.4",
+ "day-reactive",
  "uuid",
 ]
 
@@ -587,7 +587,7 @@ dependencies = [
  "day-build",
  "day-platform-android",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "log",
  "objc2",
  "objc2-foundation",
@@ -605,7 +605,7 @@ dependencies = [
  "day-persistence-macros",
  "day-pieces",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-sqlite-worker",
  "rusqlite",
@@ -633,7 +633,7 @@ dependencies = [
  "day-part-http",
  "day-piece-settings",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "log",
  "serde_json",
@@ -653,7 +653,7 @@ dependencies = [
  "day-part-preferences",
  "day-pieces",
  "day-platform-android",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolchain",
  "day-toolkit-appkit",
@@ -683,7 +683,7 @@ checksum = "142192a2302a4c087de181442092c10818900360858c1d682affd4e0913a6d55"
 dependencies = [
  "day-core",
  "day-pieces",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolkit-appkit",
  "day-toolkit-uikit",
@@ -704,7 +704,7 @@ dependencies = [
  "day-core",
  "day-pieces",
  "day-platform-android",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolchain",
  "day-toolkit-appkit",
@@ -749,7 +749,7 @@ dependencies = [
  "day-core",
  "day-localization-ui",
  "day-pieces",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolchain",
  "linkme",
@@ -773,7 +773,7 @@ dependencies = [
  "day-localization-ui",
  "day-macros",
  "day-model",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "linkme",
  "log",
@@ -807,7 +807,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a92542375c6f7d22f6399204405e1a426b2d219616ab0b33aff9b98ef6e0f2cc"
 dependencies = [
  "day-core",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "objc2",
  "objc2-app-kit",
@@ -835,16 +835,6 @@ dependencies = [
 
 [[package]]
 name = "day-reactive"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6995c16b0f9350f58e4b58fd2d5c9ae12acf9539665cd186b00f12b1238c8229"
-dependencies = [
- "log",
- "slotmap",
-]
-
-[[package]]
-name = "day-reactive"
 version = "0.7.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8e0f31432c3df611d815495e2acc52ad0eba5ce54e76c6d08c2ba77dc5dbd5c9"
@@ -861,7 +851,7 @@ checksum = "a8f3c2e5693e12340fa794c67da4c7f305b03753338b5e517fc75e2a6a7e4434"
 dependencies = [
  "day-core",
  "day-localization-ui",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-script-protocol",
  "day-spec",
  "log",
@@ -951,7 +941,7 @@ dependencies = [
  "day-core",
  "day-localization",
  "day-localization-ui",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "dispatch2",
  "linkme",
@@ -974,7 +964,7 @@ dependencies = [
  "day-bridge",
  "day-build",
  "day-core",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "libc",
  "linkme",
@@ -995,7 +985,7 @@ dependencies = [
  "day-core",
  "day-geometry",
  "day-localization",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "getrandom 0.4.3",
  "log",
@@ -1011,7 +1001,7 @@ dependencies = [
  "cairo-rs",
  "day-core",
  "day-platform-linux",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "gtk4",
  "libadwaita",
@@ -1036,7 +1026,7 @@ dependencies = [
  "day-core",
  "day-platform-android",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "jni",
  "linkme",
@@ -1052,7 +1042,7 @@ dependencies = [
  "day-core",
  "day-platform-linux",
  "day-platform-macos",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolkit-qt-sys",
  "linkme",
@@ -1078,7 +1068,7 @@ dependencies = [
  "cc",
  "day-core",
  "day-process",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "dispatch2",
  "linkme",
@@ -1100,7 +1090,7 @@ dependencies = [
  "day-core",
  "day-localization",
  "day-platform-windows",
- "day-reactive 0.6.4",
+ "day-reactive",
  "day-spec",
  "day-toolkit-xaml-sys",
  "linkme",
