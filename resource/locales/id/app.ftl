@@ -210,6 +210,7 @@ unavailable_audio = Katalog ini hanya menyediakan buku ini sebagai buku audio.
 unavailable_other = Katalog ini tidak menyediakan edisi EPUB untuk buku ini.
 view_on_web = Lihat di situs web
 
+settings_sync = Sinkronisasi
 dav_title = Sinkronisasi
 dav_endpoint = URL folder server
 dav_username = Nama pengguna

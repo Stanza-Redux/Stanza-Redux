@@ -214,6 +214,7 @@ unavailable_audio = यह कैटलॉग यह पुस्तक के�
 unavailable_other = यह कैटलॉग इस पुस्तक का EPUB संस्करण नहीं देता।
 view_on_web = वेबसाइट पर देखें
 
+settings_sync = सिंक
 dav_title = सिंक्रनाइज़ेशन
 dav_endpoint = सर्वर फ़ोल्डर का URL
 dav_username = उपयोगकर्ता नाम

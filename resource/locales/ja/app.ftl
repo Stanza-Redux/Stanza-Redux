@@ -210,6 +210,7 @@ unavailable_audio = このカタログでは、この本はオーディオブッ
 unavailable_other = このカタログには、この本の EPUB 版がありません。
 view_on_web = Web サイトで見る
 
+settings_sync = 同期
 dav_title = 同期
 dav_endpoint = サーバーのフォルダ URL
 dav_username = ユーザー名

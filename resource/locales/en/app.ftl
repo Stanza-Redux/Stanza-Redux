@@ -223,6 +223,7 @@ unavailable_audio = This catalog offers this book only as an audiobook.
 unavailable_other = This catalog offers no EPUB edition of this book.
 view_on_web = View on website
 
+settings_sync = Sync
 dav_title = Synchronization
 dav_endpoint = Server collection URL
 dav_username = Username

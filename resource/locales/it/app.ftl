@@ -214,6 +214,7 @@ unavailable_audio = Questo catalogo offre questo libro solo come audiolibro.
 unavailable_other = Questo catalogo non offre un’edizione EPUB di questo libro.
 view_on_web = Visualizza sul sito web
 
+settings_sync = Sincronizzazione
 dav_title = Sincronizzazione
 dav_endpoint = URL della cartella sul server
 dav_username = Nome utente

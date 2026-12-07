@@ -218,6 +218,7 @@ unavailable_audio = Этот каталог предлагает эту книг
 unavailable_other = Этот каталог не предлагает издание этой книги в формате EPUB.
 view_on_web = Открыть на сайте
 
+settings_sync = Синхронизация
 dav_title = Синхронизация
 dav_endpoint = URL папки на сервере
 dav_username = Имя пользователя

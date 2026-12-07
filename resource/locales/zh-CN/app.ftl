@@ -210,6 +210,7 @@ unavailable_audio = 此目录仅提供这本书的有声书版本。
 unavailable_other = 此目录不提供这本书的 EPUB 版本。
 view_on_web = 在网站上查看
 
+settings_sync = 同步
 dav_title = 同步
 dav_endpoint = 服务器文件夹网址
 dav_username = 用户名

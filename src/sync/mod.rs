@@ -984,7 +984,7 @@ pub(crate) fn settings_group() -> day_piece_settings::Group {
             day::prefs::set("stanza.dav.offline", if *on { "1" } else { "0" });
         },
     );
-    let mut group = Group::new("webdav", res::str::dav_title())
+    let mut group = Group::new("webdav", res::str::settings_sync())
         .icon(res::vectors::prefs_sync)
         .section(Section::new().row(rows::custom(sync_status)));
     for section in day_piece_webdav_settings::account_sections(

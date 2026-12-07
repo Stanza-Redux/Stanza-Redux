@@ -222,6 +222,7 @@ unavailable_audio = يقدّم هذا الفهرس هذا الكتاب ككتا�
 unavailable_other = لا يقدّم هذا الفهرس إصدار EPUB من هذا الكتاب.
 view_on_web = عرض على الموقع
 
+settings_sync = المزامنة
 dav_title = المزامنة
 dav_endpoint = رابط مجلد الخادم
 dav_username = اسم المستخدم

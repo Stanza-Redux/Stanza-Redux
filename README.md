@@ -49,7 +49,7 @@ built from the matching framework checkout.
 
 ## Synchronizing a library
 
-On each native device, open **Settings → Synchronization**, select or enter the WebDAV
+On each native device, open **Settings → Sync**, select or enter the WebDAV
 server URL, and choose the same **App folder**. Enter your username and a password or app
 password. For Nextcloud, copy the WebDAV address from Files settings. To use an existing
 collection URL directly, leave **App folder** empty. **Verify and save**
