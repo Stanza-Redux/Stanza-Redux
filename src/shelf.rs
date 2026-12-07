@@ -80,9 +80,9 @@ pub(crate) fn path(dir: &Path, id: &str) -> io::Result<PathBuf> {
     }
 }
 pub(crate) fn digest(file: &mut fs::File) -> io::Result<String> {
-    let mut h = Sha256::new();
-    io::copy(file, &mut h)?;
-    Ok(format!("{:x}", h.finalize()))
+    let mut hasher = digest_io::IoWrapper(Sha256::new());
+    io::copy(file, &mut hasher)?;
+    Ok(hex::encode(hasher.0.finalize()))
 }
 fn matches(path: &Path, id: &str) -> io::Result<bool> {
     if !fs::symlink_metadata(path)?.is_file() {
@@ -220,8 +220,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = b"synthetic first edition";
         let second = b"synthetic second edition";
-        let a = format!("{:x}", Sha256::digest(first));
-        let b = format!("{:x}", Sha256::digest(second));
+        let a = crate::sha256_hex(first);
+        let b = crate::sha256_hex(second);
+        // Existing libraries use this lowercase SHA-256 string as the book ID.
+        assert_eq!(
+            a,
+            "aade0a09d6467e810e13e232e15222e750364829386730dfbf6722925bb762ef"
+        );
         let corrupt = "a".repeat(64);
         let absent = "b".repeat(64);
         fs::write(dir.path().join(format!("{a}.epub")), first).unwrap();
@@ -270,8 +275,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let first = b"synthetic first edition";
         let second = b"synthetic second edition";
-        let a = format!("{:x}", Sha256::digest(first));
-        let b = format!("{:x}", Sha256::digest(second));
+        let a = crate::sha256_hex(first);
+        let b = crate::sha256_hex(second);
         let title = name("  ../月: A / B ?  ", &a);
         assert_eq!(title, "月 A B.epub");
         for input in [

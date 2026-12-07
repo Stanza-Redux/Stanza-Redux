@@ -31,6 +31,10 @@ day::routes! { enum ReaderRoute { Reading => "reading" } }
 // A root section is always selected; an empty route must not orphan the library list.
 day::routes! { enum AppSection { Library => "library", Catalogs => "catalogs", Settings => "settings" } }
 day::day_start!(options: window(), root);
+fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    hex::encode(Sha256::digest(bytes))
+}
 /// The window: the generated options carry the locale catalog, the localized title and the
 /// version; the size is for desktop (phones fill the screen).
 pub fn window() -> day::WindowOptions {

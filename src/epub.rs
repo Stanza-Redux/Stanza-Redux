@@ -175,10 +175,9 @@ pub fn resolve(base: &str, relative: &str) -> Option<String> {
     )
 }
 pub fn parse(bytes: &[u8]) -> Result<Book, AppError> {
-    use sha2::{Digest, Sha256};
     parse_source(
         Source::Memory(Cursor::new(Arc::from(bytes))),
-        format!("{:x}", Sha256::digest(bytes)),
+        crate::sha256_hex(bytes),
         bytes.len() as u64,
     )
 }
@@ -197,10 +196,10 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
         if f.is_dir() {
             continue;
         }
-        if f.enclosed_name().is_none()
-            || f.name().contains('\\')
-            || !names.insert(f.name().to_owned())
-        {
+        let name = f
+            .name()
+            .map_err(|e| AppError::detail(res::str::epub_invalid, e))?;
+        if f.enclosed_name().is_none() || name.contains('\\') || !names.insert(name.into_owned()) {
             return Err(AppError::new(res::str::epub_unsafe_path));
         }
         total = total

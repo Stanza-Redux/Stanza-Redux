@@ -102,11 +102,10 @@ fn client(
     ))
 }
 fn credential(a: &Account) -> String {
-    use sha2::{Digest, Sha256};
     format!(
-        "stanza.webdav.{}.{:x}",
+        "stanza.webdav.{}.{}",
         a.identity.actor(),
-        Sha256::digest(a.username.as_bytes())
+        crate::sha256_hex(a.username.as_bytes())
     )
 }
 fn store(a: &Account) -> std::result::Result<WebDavStore, Failure> {
@@ -278,7 +277,6 @@ fn books_directory() -> Result<PathBuf> {
 }
 /// A case-sensitive server must assign names a case-insensitive device can also store.
 async fn claim_name(dav: &dyn Store, name: String, book: &str) -> Result<Option<String>> {
-    use sha2::{Digest, Sha256};
     fn folded(name: &str) -> String {
         let nfc = icu_normalizer::ComposingNormalizer::new_nfc();
         let normalized = nfc.normalize(name);
@@ -289,7 +287,7 @@ async fn claim_name(dav: &dyn Store, name: String, book: &str) -> Result<Option<
         return Err(Error::InvalidWire);
     }
     let key = folded(&name);
-    let filename = format!("{:x}.json", Sha256::digest(key.as_bytes()));
+    let filename = format!("{}.json", crate::sha256_hex(key.as_bytes()));
     let dir = ["stanza-redux-v1".into(), "filenames".into()];
     dav.ensure_directory(&dir).await?;
     let encoded = serde_json::to_vec(&(book, &name)).map_err(|_| Error::InvalidWire)?;
@@ -388,8 +386,7 @@ async fn upload_book(r: &Replica, dav: &dyn Store, book: &str, root: &Path) -> R
     };
     let queued = source[3].clone();
     let mut stage = tempfile::NamedTempFile::new_in(day::app_temp_dir()).map_err(io)?;
-    use sha2::{Digest, Sha256};
-    let local_hash = format!("{:x}", Sha256::digest(details.as_bytes()));
+    let local_hash = crate::sha256_hex(details.as_bytes());
     let hash = if let Some(reference) = previous_metadata
         .filter(|reference| queued == Value::Int(0) && reference.sha256 != local_hash)
     {
@@ -563,14 +560,12 @@ async fn fetch_description(
     else {
         return Err(Error::InvalidWire);
     };
-    use sha2::{Digest, Sha256};
     metadata.validate()?;
     if metadata.bytes > crate::epub::RESOURCE_LIMIT {
         return Err(Error::Limit);
     }
     let local = local.filter(|json| {
-        json.len() as u64 == metadata.bytes
-            && format!("{:x}", Sha256::digest(json.as_bytes())) == metadata.sha256
+        json.len() as u64 == metadata.bytes && crate::sha256_hex(json.as_bytes()) == metadata.sha256
     });
     let description = if let Some(json) = local {
         serde_json::from_str(&json).map_err(|_| Error::InvalidWire)?
@@ -685,11 +680,8 @@ pub(crate) async fn ensure_book(book: &str) -> Result<()> {
     let repair = path.is_file();
     let local_verified = if repair {
         crate::covers::background(move || -> Result<String> {
-            use sha2::{Digest, Sha256};
             let mut file = std::fs::File::open(path).map_err(io)?;
-            let mut digest = Sha256::new();
-            std::io::copy(&mut file, &mut digest).map_err(io)?;
-            Ok(format!("{:x}", digest.finalize()))
+            crate::shelf::digest(&mut file).map_err(io)
         })
         .await
         .map_err(|_| Error::Integrity)??

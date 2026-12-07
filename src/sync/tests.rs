@@ -249,7 +249,7 @@ fn dav_library_roundtrip() {
             digest.update(&chunk);
         }
         upload.as_file().sync_all().unwrap();
-        let hash = format!("{:x}", digest.finalize());
+        let hash = hex::encode(digest.finalize());
         let file = assets::AssetFile {
             directory: "books".into(),
             name: "Large test édition.epub".into(),
@@ -273,7 +273,7 @@ fn dav_library_roundtrip() {
         );
         let mut other = tempfile::NamedTempFile::new().unwrap();
         other.write_all(b"second edition").unwrap();
-        let other_hash = format!("{:x}", Sha256::digest(b"second edition"));
+        let other_hash = crate::sha256_hex(b"second edition");
         assert!(
             assets::upload_file(&dav, file, other.path(), &other_hash, |_| {})
                 .await
@@ -558,8 +558,7 @@ fn missing_remote_metadata_is_republished_from_an_identical_local_copy() {
             Some(bytes)
         );
         // A matching local description needs no remote GET, even if that object is absent.
-        use sha2::{Digest, Sha256};
-        let name = format!("{:x}.json", Sha256::digest(details.as_bytes()));
+        let name = format!("{}.json", crate::sha256_hex(details.as_bytes()));
         assert!(
             store
                 .delete(&["stanza-redux-v1".into()], &name)
