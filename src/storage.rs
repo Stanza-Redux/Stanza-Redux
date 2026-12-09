@@ -291,6 +291,32 @@ impl Library {
     pub fn check_external(&self) -> Result<bool, DbError> {
         self.db.check_external()
     }
+    /// One shared lookup for catalog rows. Both membership and changes to an existing
+    /// edition's metadata are tracked, including imports and deletions from other windows.
+    pub fn catalog_books(&self) -> Memo<crate::acquisition::BookIndex> {
+        let query = self.db.query::<MetadataRecord>().live();
+        let db = self.db.clone();
+        Memo::new(move || {
+            let mut books = crate::acquisition::BookIndex::new();
+            for id in query.ids() {
+                if let Some(row) = db.get::<MetadataRecord>(id) {
+                    let metadata = row.json().read();
+                    let book = row.id().read();
+                    for key in std::iter::once(metadata.acquisition)
+                        .chain(metadata.catalog_keys)
+                        .chain(metadata.identifiers)
+                    {
+                        if !key.trim().is_empty() {
+                            books
+                                .entry(key.trim().to_owned())
+                                .or_insert_with(|| book.clone());
+                        }
+                    }
+                }
+            }
+            books
+        })
+    }
     pub fn metadata(&self, id: &str) -> Option<crate::metadata::Metadata> {
         Some(self.db.get::<MetadataRecord>(id.to_owned())?.json().read())
     }
@@ -349,11 +375,15 @@ impl Library {
         for key in wanted {
             book.folders().add(key);
         }
-        self.db.insert(MetadataRecord {
-            id: id.into(),
-            book: One::to(id.to_owned()),
-            json: metadata.clone(),
-        });
+        if let Some(existing) = self.db.try_get::<MetadataRecord>(id.to_owned())? {
+            existing.json().write(metadata.clone());
+        } else {
+            self.db.insert(MetadataRecord {
+                id: id.into(),
+                book: One::to(id.to_owned()),
+                json: metadata.clone(),
+            });
+        }
         Ok(())
     }
     pub fn save_metadata(
@@ -1226,6 +1256,38 @@ mod tests {
             assert_eq!((b.chapter, b.progress), (5, 0.7));
         }
         let _ = std::fs::remove_file(path);
+    }
+    #[test]
+    fn catalog_editions_follow_import_updates_reopen_and_deletion() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("library.db");
+        let book = Saved {
+            id: "fixture-book".into(),
+            ..Default::default()
+        };
+        let db = Library::with_driver(Sqlite::at(&path)).unwrap();
+        let index = db.catalog_books();
+        assert!(index.get().is_empty());
+        db.put(&book).unwrap();
+        let mut metadata = crate::metadata::Metadata {
+            acquisition: "https://example.org/book.epub".into(),
+            identifiers: vec!["urn:isbn:9781234567897".into()],
+            ..Default::default()
+        };
+        db.save_metadata(&book.id, &metadata).unwrap();
+        assert_eq!(index.get().get(&metadata.acquisition), Some(&book.id));
+        assert_eq!(index.get().get(&metadata.identifiers[0]), Some(&book.id));
+        metadata
+            .catalog_keys
+            .push("https://example.org/entry/42".into());
+        db.save_metadata(&book.id, &metadata).unwrap();
+        assert_eq!(index.get().get(&metadata.catalog_keys[0]), Some(&book.id));
+        drop(db);
+        let db = Library::with_driver(Sqlite::at(&path)).unwrap();
+        let reopened = db.catalog_books();
+        assert_eq!(reopened.get(), index.get());
+        db.remove(&book.id).unwrap();
+        assert!(reopened.get().is_empty());
     }
     #[test]
     fn metadata_survives_reopen_without_changing_position() {

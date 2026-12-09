@@ -8,12 +8,6 @@ flow:
   - wait_for: { id: catalog_editor_valid, timeout_secs: 30 }
   - tap: { id: catalog_editor_save }
   - assert_missing: { id: catalog_editor }
-  - toolbar: { item: manage_catalogs }
-  - wait_for: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects' }
-  - reorder: { id: catalog_manager_list, from: 0, to: 1 }
-  - reorder: { id: catalog_manager_list, from: 1, to: 0 }
-  - screenshot: { name: catalog-management }
-  - nav_back: {}
   - wait_for: { id: catalog_list:1-Subjects }
   - select: { id: catalog_list:1-Subjects, index: 0 }
   - wait_for: { id: catalog_list:2-Authors }
@@ -38,11 +32,6 @@ flow:
   - nav_back: {}
   - wait_for: { id: catalog_list:3-Facet }
   - screenshot: { name: catalog-facets }
-  - toolbar: { item: manage_catalogs }
-  - wait_for: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects' }
-  - context_menu: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects', item_id: catalog_remove }
-  - assert_missing: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects' }
-  - nav_back: {}
   - nav_back: {}
   - wait_for: { id: catalog_list:2-Authors }
   - nav_back: {}
@@ -51,3 +40,12 @@ flow:
   - assert_route: { route: catalogs }
   - assert_visible: { id: catalog_sources }
   - screenshot: { name: catalog-root }
+  - toolbar: { item: manage_catalogs }
+  - wait_for: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects' }
+  - reorder: { id: catalog_manager_list, from: 0, to: 1 }
+  - reorder: { id: catalog_manager_list, from: 1, to: 0 }
+  - screenshot: { name: catalog-management }
+  - context_menu: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects', item_id: catalog_remove }
+  - assert_missing: { id: 'catalog_row:http%3A%2F%2F127.0.0.1%3A18765%2Fsubjects' }
+  - nav_back: {}
+  - assert_visible: { id: catalog_sources }

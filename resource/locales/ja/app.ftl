@@ -9,6 +9,8 @@ settings = 設定
 error = 完了できませんでした：
 loading = 読み込み中…
 downloading = ダウンロード中…
+in_library = ライブラリに追加済み
+importing_book = 本を読み込み中…
 chapter = 章
 cancel = キャンセル
 library_title = 次に読む一冊
@@ -188,12 +190,9 @@ contents_empty = 一致する章がありません。
 chapter_percent = 章の{ $percent }
 
 # Catalog discovery and recovery.
-catalog_heading = 次に読む本を見つけよう
-catalog_hint = 独立したカタログを閲覧して、新しい物語をライブラリに追加しましょう。
 catalog_empty = カタログを追加して本を探しましょう。
 catalog_no_results = 結果がありません。別の検索を試すか、戻ってカタログを閲覧してください。
 retry = 再試行
-refresh = 更新
 
 # Catalog shelves, facets and book availability.
 see_all = すべて表示

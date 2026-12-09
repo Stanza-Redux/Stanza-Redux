@@ -152,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
                 {'metadata': {'title': title}, 'images': [{'href': cover}], 'links': [{'href': '/alice.epub', 'type': 'application/epub+zip'}]}
                 for title, cover in [('Delayed cover', '/slow-cover.jpg'), ('Broken cover', '/bad-cover.jpg'), ('Missing cover', '/missing-cover.jpg')]
             ]}).encode()
-        elif path == '/alice.epub':
+        elif path in ('/alice.epub', '/cancel-download.epub'):
             data, mime = BOOK.read_bytes(), 'application/epub+zip'
         elif path == '/search.xml':
             data = b'<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/"><Url type="application/atom+xml" template="http://127.0.0.1:PORT/results?q={searchTerms}"/></OpenSearchDescription>'
@@ -166,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
                 'title': 'Alice in Wonderland: Adventures through a very curious looking glass and beyond',
                 'author': 'Lewis Carroll', 'subject': [{'name': 'Fantasy'}, {'name': 'Classics'}],
                 'publisher': 'Project Gutenberg', 'published': '1865', 'modified': '2024-09-01',
-                'language': ['en'], 'identifier': 'gutenberg:11', 'numberOfPages': 123,
+                'language': ['en'], 'identifier': ['gutenberg:11', 'https://example.org/books/11'], 'numberOfPages': 123,
                 'description': '<p>A journey into a world of curious creatures and unexpected discoveries.</p>',
                 'rights': 'Public domain in the USA', 'illustrator': {'name': 'John Tenniel'}},
                 'images': [{'href': '/cover.jpg'}], 'links': [{'href': '/alice.epub', 'type': 'application/epub+zip'}]}]}).encode()
@@ -175,7 +175,9 @@ class Handler(BaseHTTPRequestHandler):
             data = json.dumps({'metadata': {'title': 'OPDS 2 fixture'}, 'publications': [{'metadata': {'title': 'Alice in Wonderland', 'author': 'Lewis Carroll'}, 'images': [{'href': '/cover.jpg'}], 'links': [{'href': '/alice.epub', 'type': 'application/epub+zip', 'rel': 'http://opds-spec.org/acquisition/open-access'}]}]}).encode()
         elif path in ('/catalog', '/results', '/page2'):
             data = b'''<feed xmlns="http://www.w3.org/2005/Atom"><title>Stanza test catalog</title><link rel="search" type="application/opensearchdescription+xml" href="/search.xml"/><link rel="next" href="/page2"/><entry><title>Alice in Wonderland</title><author><name>Lewis Carroll</name></author><summary>A local acquisition fixture.</summary><link rel="http://opds-spec.org/image/thumbnail" href="/cover.jpg"/><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/alice.epub"/></entry></feed>'''
-            if path == '/results': data = data.replace(b'Stanza test catalog', b'Search results')
+            if path == '/results':
+                data = data.replace(b'Stanza test catalog', b'Search results').replace(
+                    b'</feed>', b'<entry><title>Cancellation test book</title><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/cancel-download.epub"/></entry></feed>')
         else:
             status, data = 404, b'Not found'
         if path == '/search.xml':
@@ -185,8 +187,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.send_header('Access-Control-Allow-Origin', '*')
         self.end_headers()
-        try: self.wfile.write(data)
-        except (BrokenPipeError, ConnectionResetError): pass
+        try:
+            if path == '/cancel-download.epub':
+                # Give the UI time to observe progress and cancel a real EPUB transfer.
+                for offset in range(0, len(data), 4096):
+                    self.wfile.write(data[offset:offset + 4096])
+                    self.wfile.flush()
+                    time.sleep(.25)
+            else:
+                self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 if __name__ == '__main__':
     address = ('127.0.0.1', int(os.environ.get('STANZA_FIXTURE_PORT', '18765')))
     print(f'OPDS fixture: binding {address}, pid={os.getpid()}', flush=True)

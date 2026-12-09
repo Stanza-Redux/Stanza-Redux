@@ -40,10 +40,14 @@ async fn import(a: App, file: FileUrl) {
     let _permit = IMPORTS.acquire().await;
     a.busy.set(true);
     match file.read_limited(64 * 1024 * 1024).await {
-        Ok(bytes) => {
-            a.install_document(bytes, metadata::Metadata::default(), separate_reader())
-                .await
-        }
+        Ok(bytes) => match a.import_book(bytes, &metadata::Metadata::default()).await {
+            Ok(book) if separate_reader() => {
+                a.busy.set(false);
+                reader_window(a, book);
+            }
+            Ok(book) => a.open(book),
+            Err(error) => a.error(error),
+        },
         Err(e) => a.error(AppError::detail(res::str::book_import_failed, e)),
     }
 }
@@ -71,7 +75,6 @@ pub fn reader_window(a: App, book: epub::Book) {
                 position: Signal::new(String::new()),
                 status: Signal::new(String::new()),
                 busy: Signal::new(false),
-                task: Signal::new(None),
                 js: JsHandle::new(),
                 reader_scope: Signal::new(None),
                 ..a

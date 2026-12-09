@@ -9,6 +9,8 @@ settings = الإعدادات
 error = تعذّر الإكمال:
 loading = جارٍ التحميل…
 downloading = جارٍ التنزيل…
+in_library = في المكتبة
+importing_book = جارٍ استيراد الكتاب…
 chapter = الفصل
 cancel = إلغاء
 library_title = فصلك التالي
@@ -200,12 +202,9 @@ contents_empty = لا توجد فصول مطابقة.
 chapter_percent = { $percent } من الفصل
 
 # Catalog discovery and recovery.
-catalog_heading = اكتشف كتابك القادم
-catalog_hint = تصفح الفهارس المستقلة وأضف قصة جديدة إلى مكتبتك.
 catalog_empty = أضف فهرسًا لبدء الاستكشاف.
 catalog_no_results = لا توجد نتائج هنا. جرّب بحثًا آخر أو ارجع للتصفح.
 retry = حاول مجددًا
-refresh = تحديث
 
 # Catalog shelves, facets and book availability.
 see_all = عرض الكل

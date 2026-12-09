@@ -23,6 +23,9 @@ pub struct Metadata {
     pub bytes: Option<u64>,
     pub chapters: Option<u64>,
     pub acquisition: String,
+    /// Catalog entry identifiers and URLs for this exact imported edition.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub catalog_keys: Vec<String>,
 }
 /// One person's part in a book besides writing it: `role` is the OPDS 2 key (`translator`,
 /// `editor`, `illustrator`, `artist`, `colorist`, `narrator`, `contributor`).
@@ -64,6 +67,11 @@ impl Metadata {
             series,
             acquisition
         );
+        for key in &other.catalog_keys {
+            if !self.catalog_keys.contains(key) {
+                self.catalog_keys.push(key.clone());
+            }
+        }
         self.pages = self.pages.or(other.pages);
         self.bytes = self.bytes.or(other.bytes);
     }
@@ -141,7 +149,6 @@ pub fn panel(m: Metadata) -> impl Piece {
     ];
     rows.extend(credits);
     let mut edition = vec![
-        (res::str::identifier().format(), m.identifiers.join("\n")),
         (res::str::rights().format(), m.rights),
         (res::str::updated().format(), m.modified),
         (
@@ -175,7 +182,39 @@ pub fn panel(m: Metadata) -> impl Piece {
             .any(|(_, value)| !value.trim().is_empty())
             .then(|| section((metadata_rows(&rows),)).title(res::str::book_information())),
         disclosure_group(res::str::edition_file_details(), move || {
-            metadata_rows(&edition).id(id!(book_edition_fields))
+            let identifiers = m
+                .identifiers
+                .iter()
+                .filter(|id| !id.trim().is_empty())
+                .enumerate()
+                .map(|(index, id)| {
+                    let value = id.trim();
+                    if let Ok(url) = url::Url::parse(value)
+                        && matches!(url.scheme(), "http" | "https")
+                        && url.has_host()
+                    {
+                        link(value.to_owned(), url.to_string()).id(id!(identifier_link, index))
+                    } else {
+                        label(id.clone()).id(id!(book_identifier, index))
+                    }
+                })
+                .collect::<Vec<_>>();
+            column((
+                (!identifiers.is_empty()).then(|| {
+                    column((
+                        label(res::str::identifier())
+                            .font(Font::Footnote)
+                            .secondary(),
+                        column(identifiers).align(HAlign::Leading),
+                    ))
+                    .align(HAlign::Leading)
+                    .spacing(Space::XS)
+                    .padding(Space::XS)
+                }),
+                metadata_rows(&edition),
+            ))
+            .align(HAlign::Leading)
+            .id(id!(book_edition_fields))
         })
         .id(id!(book_edition_details)),
     ))

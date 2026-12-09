@@ -22,6 +22,8 @@ flow:
   - tap: { id: book_edition_details }
   - assert_visible: { id: book_edition_fields }
   - scroll_to: { id: book_edition_fields }
+  - assert_text: { id: 'book_identifier:0', text: 'gutenberg:11' }
+  - assert_text: { id: 'identifier_link:1', text: 'https://example.org/books/11' }
   - screenshot: { name: remote-book-metadata }
   - tap: { id: book_edition_details }
   - assert_missing: { id: book_edition_fields }

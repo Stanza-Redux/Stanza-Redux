@@ -9,6 +9,8 @@ settings = Réglages
 error = Impossible de terminer :
 loading = Chargement…
 downloading = Téléchargement…
+in_library = Dans la bibliothèque
+importing_book = Importation du livre…
 chapter = Chapitre
 cancel = Annuler
 library_title = Votre prochain chapitre
@@ -201,12 +203,9 @@ contents_empty = Aucun chapitre correspondant.
 chapter_percent = { $percent } du chapitre
 
 # Catalog discovery and recovery.
-catalog_heading = Découvrez votre prochain livre
-catalog_hint = Parcourez des catalogues indépendants et ajoutez une nouvelle histoire à votre bibliothèque.
 catalog_empty = Ajoutez un catalogue pour commencer à explorer.
 catalog_no_results = Aucun résultat. Essayez une autre recherche ou revenez en arrière pour parcourir le catalogue.
 retry = Réessayer
-refresh = Actualiser
 
 # Catalog shelves, facets and book availability.
 see_all = Tout afficher

@@ -12,9 +12,28 @@ flow:
   - toolbar: { item: day::search, text: 'Alice', submit: true }
   - wait_for: { id: catalog_search_results }
   - screenshot: { name: catalog-search-results }
-  - select: { id: catalog_list:1-Search%20results, index: 0 }
+  # The slow fixture is only ever cancelled, so this works with a previously used library.
+  - select: { id: catalog_list:1-Search%20results, index: 1 }
   - scroll_to: { id: download_book }
   - tap: { id: download_book }
+  - wait_for: { id: download_bar }
+  - screenshot: { name: book-download-progress }
+  - tap: { id: cancel_download }
+  - assert_missing: { id: download_progress }
+  - assert_missing: { id: read_catalog_book }
+  - assert_visible: { id: download_book }
+  - nav_back: {}
+  - select: { id: catalog_list:1-Search%20results, index: 0 }
+  - scroll_to: { id: publication_title }
+  - tap: { id: download_book, if_present: true }
+  - wait_for: { id: read_catalog_book, timeout_secs: 30 }
+  - assert_missing: { id: download_book }
+  - assert_missing: { id: book_webview }
+  - nav_back: {}
+  - wait_for: { id: 'catalog_owned:0' }
+  - select: { id: catalog_list:1-Search%20results, index: 0 }
+  - wait_for: { id: read_catalog_book }
+  - tap: { id: read_catalog_book }
   - wait_for: { id: book_webview, timeout_secs: 30 }
   - web_eval: { id: book_webview, script: 'String(stanza.state().ready && stanza.state().height > 100 && stanza.state().pages < 1000)', text: 'true', timeout_secs: 40 }
   - web_eval: { id: book_webview, script: "String(stanza.state().title.includes('Alice'))", text: 'true' }

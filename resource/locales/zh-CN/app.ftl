@@ -9,6 +9,8 @@ settings = 设置
 error = 无法完成：
 loading = 正在加载…
 downloading = 正在下载…
+in_library = 已在书库中
+importing_book = 正在导入图书…
 chapter = 章节
 cancel = 取消
 library_title = 下一本好书
@@ -188,12 +190,9 @@ contents_empty = 没有匹配的章节。
 chapter_percent = 本章进度{ $percent }
 
 # Catalog discovery and recovery.
-catalog_heading = 发现下一本好书
-catalog_hint = 浏览独立书目，为书库增添新的故事。
 catalog_empty = 添加书目，开始探索。
 catalog_no_results = 没有结果。请尝试其他搜索，或返回继续浏览。
 retry = 重试
-refresh = 刷新
 
 # Catalog shelves, facets and book availability.
 see_all = 查看全部

@@ -9,6 +9,8 @@ settings = Settings
 error = Unable to complete:
 loading = Loading…
 downloading = Downloading…
+in_library = In library
+importing_book = Importing book…
 chapter = Chapter
 cancel = Cancel
 library_title = Your next chapter
@@ -201,12 +203,9 @@ contents_empty = No matching chapters.
 chapter_percent = { $percent } through chapter
 
 # Catalog discovery and recovery.
-catalog_heading = Discover your next book
-catalog_hint = Browse independent catalogs and bring a new story to your library.
 catalog_empty = Add a catalog to start exploring.
 catalog_no_results = No results here. Try another search or go back to browse.
 retry = Try again
-refresh = Refresh
 
 # Catalog shelves, facets and book availability.
 see_all = See all

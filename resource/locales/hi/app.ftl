@@ -9,6 +9,8 @@ settings = सेटिंग
 error = पूरा नहीं हो सका:
 loading = लोड हो रहा है…
 downloading = डाउनलोड हो रहा है…
+in_library = लाइब्रेरी में है
+importing_book = किताब इंपोर्ट हो रही है…
 chapter = अध्याय
 cancel = रद्द करें
 library_title = आपका अगला अध्याय
@@ -192,12 +194,9 @@ contents_empty = कोई मिलते अध्याय नहीं ह�
 chapter_percent = अध्याय का { $percent }
 
 # Catalog discovery and recovery.
-catalog_heading = अपनी अगली किताब खोजें
-catalog_hint = स्वतंत्र कैटलॉग देखें और अपनी लाइब्रेरी में एक नई कहानी जोड़ें।
 catalog_empty = खोजना शुरू करने के लिए कैटलॉग जोड़ें।
 catalog_no_results = कोई परिणाम नहीं मिला। दूसरी खोज करें या ब्राउज़ करने के लिए वापस जाएँ।
 retry = फिर कोशिश करें
-refresh = रीफ़्रेश करें
 
 # Catalog shelves, facets and book availability.
 see_all = सभी देखें

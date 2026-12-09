@@ -10,7 +10,7 @@ flow:
   - tap: { id: catalog_editor_save }
   - wait_for: { id: catalog_list:1-Recovery%20fixture }
   - wait_for: { id: 'catalog_cover:32-http%3A%2F%2F127.0.0.1%3A18765%2Ffavicon.ico' }
-  - toolbar: { item: catalog_refresh }
+  - toggle: { id: catalog_pull_refresh, value: true, only_on: [uikit, material, arkui] }
   - wait_for: { id: catalog_list:1-Recovery%20fixture }
   - select: { id: catalog_list:1-Recovery%20fixture, index: 0 }
   - wait_for: { id: catalog_error }

@@ -75,9 +75,15 @@ flow:
     id: catalog_cover:160-http%3A%2F%2F127.0.0.1%3A18765%2Fshowcase%2Fcover%2Falice
     timeout_secs: 30
 - scroll_to:
-    id: download_book
+    id: publication_title
 - tap:
     id: download_book
+    if_present: true
+- wait_for:
+    id: read_catalog_book
+    timeout_secs: 60
+- tap:
+    id: read_catalog_book
 - wait_for:
     id: book_webview
     timeout_secs: 60
@@ -258,9 +264,15 @@ flow:
       ru: О книге
       zh-CN: 图书详情
 - scroll_to:
-    id: download_book
+    id: publication_title
 - tap:
     id: download_book
+    if_present: true
+- wait_for:
+    id: read_catalog_book
+    timeout_secs: 60
+- tap:
+    id: read_catalog_book
 - wait_for:
     id: book_webview
     timeout_secs: 60
@@ -373,9 +385,15 @@ flow:
     id: catalog_cover:160-http%3A%2F%2F127.0.0.1%3A18765%2Fshowcase%2Fcover%2Fthe-time-machine
     timeout_secs: 30
 - scroll_to:
-    id: download_book
+    id: publication_title
 - tap:
     id: download_book
+    if_present: true
+- wait_for:
+    id: read_catalog_book
+    timeout_secs: 60
+- tap:
+    id: read_catalog_book
 - wait_for:
     id: book_webview
     timeout_secs: 60

@@ -15,7 +15,7 @@ day launch -p android-material
 day launch -p web-dom
 ```
 
-Open **Library** to import an EPUB. An empty library receives *Alice in Wonderland* once on first launch; deleting it does not restore it. In **Catalogs**, open a catalog, search or follow its categories, select a book, and download its EPUB.
+Open **Library** to import an EPUB. An empty library receives *Alice in Wonderland* once on first launch; deleting it does not restore it. In **Catalogs**, open a catalog, search or follow its categories, select a book, and download its EPUB. You can cancel while it downloads. Once the book is in your library, choose **Read** to open it.
 Downloaded books and reading positions remain available offline. **Reader preferences** include:
 General (appearance, language), Reading (typeface, text size, line spacing, justification,
 hyphenation, margins, paragraph spacing, columns), Reader theme (Light, Sepia, Dark, or custom
@@ -135,8 +135,7 @@ Catalog sources show a favicon and, below the name, the published description of
 (no third-party favicon service), share the bounded cover cache, and fall back to bundled
 artwork when unavailable (distinct motifs for the built-in sources, a globe for custom catalogs).
 The built-in sources currently deny cross-origin favicon fetches, so web uses this fallback. Feed pages honor Atom/OPDS 2 icon links and show the published
-summary, result counts, and navigation descriptions. Empty catalogs offer guidance;
-**Refresh** and **Try again** replace the current destination, so Back still returns to its parent.
+summary, result counts, and navigation descriptions. Pull down on a mobile catalog list to refresh it. If a feed fails to load, choose **Try again**.
 The root offers Add when the saved catalog list is empty.
 
 New libraries use Project Gutenberg's documented public entry point,

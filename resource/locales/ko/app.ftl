@@ -9,6 +9,8 @@ settings = 설정
 error = 완료할 수 없음:
 loading = 불러오는 중…
 downloading = 다운로드 중…
+in_library = 보관함에 있음
+importing_book = 책을 가져오는 중…
 chapter = 장
 cancel = 취소
 library_title = 다음에 읽을 책
@@ -188,12 +190,9 @@ contents_empty = 일치하는 장이 없습니다.
 chapter_percent = 장 진행률 { $percent }
 
 # Catalog discovery and recovery.
-catalog_heading = 다음에 읽을 책을 찾아보세요
-catalog_hint = 독립 카탈로그를 둘러보고 서재에 새로운 이야기를 추가하세요.
 catalog_empty = 카탈로그를 추가하고 책을 찾아보세요.
 catalog_no_results = 결과가 없습니다. 다른 검색어를 입력하거나 돌아가서 둘러보세요.
 retry = 다시 시도
-refresh = 새로 고침
 
 # Catalog shelves, facets and book availability.
 see_all = 모두 보기

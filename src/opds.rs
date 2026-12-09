@@ -336,6 +336,20 @@ fn rel(l: &Link, r: &str) -> bool {
     l.rel.split_whitespace().any(|x| x == r)
 }
 impl Publication {
+    pub(crate) fn summary_metadata(&self) -> crate::metadata::Metadata {
+        let mut metadata = self.metadata.clone();
+        metadata.description.clone_from(&self.description);
+        metadata
+    }
+    pub(crate) fn catalog_keys(&self) -> impl Iterator<Item = &str> {
+        self.epub()
+            .map(|l| l.url.as_str())
+            .into_iter()
+            .chain(std::iter::once(self.detail.as_str()))
+            .chain(self.metadata.identifiers.iter().map(String::as_str))
+            .map(str::trim)
+            .filter(|key| !key.is_empty())
+    }
     pub fn epub(&self) -> Option<&Link> {
         self.links.iter().find(|l| {
             l.mime.split(';').next() == Some("application/epub+zip")

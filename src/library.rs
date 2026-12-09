@@ -58,11 +58,13 @@ fn actions(a: App, title: String) -> Vec<ToolbarEntry> {
         return vec![];
     }
     let mut actions = heading(title);
-    actions.push(
-        documents::open_command(a)
-            .toolbar_item()
-            .placement(ToolbarPlacement::Primary),
-    );
+    if a.library_path.get().is_empty() {
+        actions.push(
+            documents::open_command(a)
+                .toolbar_item()
+                .placement(ToolbarPlacement::Primary),
+        );
+    }
     actions
 }
 pub fn view(a: App) -> impl Piece {

@@ -9,6 +9,8 @@ settings = Pengaturan
 error = Tidak dapat menyelesaikan:
 loading = Memuat…
 downloading = Mengunduh…
+in_library = Ada di perpustakaan
+importing_book = Mengimpor buku…
 chapter = Bab
 cancel = Batal
 library_title = Bab berikutnya untuk Anda
@@ -188,12 +190,9 @@ contents_empty = Tidak ada bab yang cocok.
 chapter_percent = { $percent } dari bab
 
 # Catalog discovery and recovery.
-catalog_heading = Temukan buku berikutnya
-catalog_hint = Jelajahi katalog independen dan tambahkan cerita baru ke perpustakaan Anda.
 catalog_empty = Tambahkan katalog untuk mulai menjelajah.
 catalog_no_results = Tidak ada hasil. Coba pencarian lain atau kembali untuk menjelajah.
 retry = Coba lagi
-refresh = Muat ulang
 
 # Catalog shelves, facets and book availability.
 see_all = Lihat semua

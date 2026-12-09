@@ -90,7 +90,6 @@ impl App {
         retry: CatalogRequest,
         load: impl std::future::Future<Output = Result<opds::Feed, AppError>> + 'static,
     ) {
-        self.cancel();
         self.status.set(String::new());
         self.section.set(AppSection::Catalogs);
         let id = self.catalog_serial.get_untracked() + 1;
@@ -282,9 +281,6 @@ pub fn observe_path(a: App) {
                     });
                 }
             }
-            if old.is_some_and(|old| next.len() < old.len()) {
-                a.cancel();
-            }
             a.catalog_focus.set(true);
             a.status.set(String::new());
         },
@@ -406,7 +402,7 @@ pub fn view(a: App) -> impl Piece {
                         let result = request.load().await;
                         found.set(Some(match result {
                             Ok(feed) => Found::Results(text, Rc::new(feed)),
-                            Err(error) => Found::Failed(error),
+                            Err(error) => Found::Failed(text, error),
                         }));
                     }));
                 };
@@ -458,15 +454,13 @@ pub fn view(a: App) -> impl Piece {
                                     move || found.get().map(|f| f.stage()),
                                     move |_| {
                                         let retry = retry.clone();
-                                        found_view(a, page_id, found, depth, move || {
-                                            retry(&query.get_untracked())
-                                        })
+                                        found_view(a, page_id, found, depth, retry)
                                     },
                                 )
                             },
                         )
                         .otherwise(move || {
-                            results(a, page_id, page.feed.clone(), title.clone(), depth, true)
+                            results(a, page_id, page.feed.clone(), title.clone(), depth, None)
                         })
                         .any()
                     }
@@ -504,14 +498,6 @@ pub fn view(a: App) -> impl Piece {
                         let mut actions = catalog_actions(a, false, title);
                         if page.publication.is_none() && !page.feed.facets.is_empty() {
                             actions.push(facet_menu(a, page_id, &page.feed.facets));
-                        }
-                        if page.retry.is_some() && page.publication.is_none() {
-                            actions.push(
-                                toolbar_button(id!(catalog_refresh), res::str::refresh())
-                                    .icon(Symbol::Refresh)
-                                    .placement(ToolbarPlacement::Secondary)
-                                    .action(move || a.reload_catalog(page_id)),
-                            );
                         }
                         actions
                     }
@@ -553,24 +539,14 @@ fn catalog_actions(a: App, root: bool, title: String) -> Vec<ToolbarEntry> {
         return vec![];
     }
     let mut actions = title_action(title);
-    if a.busy.get() {
+    if root {
         actions.push(
-            toolbar_button(id!(catalog_cancel), res::str::cancel())
-                .icon(Symbol::Close)
+            toolbar_button(id!(manage_catalogs), res::str::manage())
+                .icon(Symbol::Settings)
                 .placement(ToolbarPlacement::Primary)
-                .action(move || a.cancel()),
+                .action(move || a.manage_catalogs()),
         );
     }
-    actions.push(
-        toolbar_button(id!(manage_catalogs), res::str::manage())
-            .icon(Symbol::Settings)
-            .placement(if root {
-                ToolbarPlacement::Primary
-            } else {
-                ToolbarPlacement::Secondary
-            })
-            .action(move || a.manage_catalogs()),
-    );
     // Adding a catalog belongs to the catalog list, not to the pages of one catalog.
     if root
         && cfg!(any(
@@ -662,16 +638,6 @@ fn sources(a: App) -> impl Piece {
     let catalogs = db.catalog_query();
     let empty = catalogs.clone();
     column((
-        column((
-            label(res::str::catalog_heading()).font(Font::Title).bold(),
-            label(res::str::catalog_hint())
-                .font(Font::Footnote)
-                .secondary(),
-        ))
-        .align(HAlign::Leading)
-        .spacing(6.)
-        .padding(20.)
-        .grow(Dimension::Width),
         when(
             move || empty.try_collect().is_ok_and(|rows| rows.is_empty()),
             move || {
@@ -707,13 +673,14 @@ fn sources(a: App) -> impl Piece {
                 ))
                 .spacing(Space::XS)
                 .align(HAlign::Leading)
-                .grow(Dimension::Both),
+                .grow(Dimension::Width),
                 vector(res::vectors::chevron_forward)
                     .frame(12., 24.)
                     .decorative(),
             ))
+            .align(VAlign::Center)
             .spacing(Space::M)
-            .padding(Space::L)
+            .padding(Insets::symmetric(16., 6.))
             .context_menu(move || {
                 let url = slot.url().read();
                 vec![
@@ -864,14 +831,14 @@ fn feed_summary(feed: &opds::Feed) -> String {
 enum Found {
     Searching,
     Results(String, Rc<opds::Feed>),
-    Failed(AppError),
+    Failed(String, AppError),
 }
 impl Found {
     fn stage(&self) -> u8 {
         match self {
             Self::Searching => 0,
             Self::Results(..) => 1,
-            Self::Failed(_) => 2,
+            Self::Failed(..) => 2,
         }
     }
 }
@@ -883,7 +850,7 @@ fn found_view(
     page_id: u64,
     found: Signal<Option<Found>>,
     depth: usize,
-    retry: impl Fn() + 'static,
+    retry: impl Fn(&str) + 'static,
 ) -> AnyPiece {
     match found.get_untracked() {
         None | Some(Found::Searching) => loading_indicator()
@@ -891,7 +858,7 @@ fn found_view(
             .grow(Dimension::Both)
             .wrapper_id(id!(catalog_searching))
             .any(),
-        Some(Found::Failed(error)) => column((
+        Some(Found::Failed(query, error)) => column((
             spacer(),
             label(error.localized())
                 .secondary()
@@ -899,31 +866,38 @@ fn found_view(
                 .id(id!(catalog_search_error)),
             button(res::str::retry())
                 .prominent()
-                .action(retry)
+                .action(move || retry(&query))
                 .id(id!(catalog_search_retry)),
             spacer(),
         ))
         .grow(Dimension::Both)
         .any(),
         Some(Found::Results(query, feed)) => {
-            let title = res::str::search_results(query).format();
-            results(a, page_id, feed, title, depth, false)
-                .id(id!(catalog_search_results))
-                .any()
+            let title = res::str::search_results(query.as_str()).format();
+            results(
+                a,
+                page_id,
+                feed,
+                title,
+                depth,
+                Some(Rc::new(move || retry(&query))),
+            )
+            .id(id!(catalog_search_results))
+            .any()
         }
     }
 }
 
-/// A feed's list. `own` says the feed is the page's: further results are kept with the page,
-/// so Back and a reload show them; a search's results page on their own.
+/// Search results keep their own pagination and rerun the submitted query on a pull.
 fn results(
     a: App,
     page_id: u64,
     feed: Rc<opds::Feed>,
     title: String,
     depth: usize,
-    own: bool,
+    refresh_search: Option<Rc<dyn Fn()>>,
 ) -> impl Piece {
+    let own = refresh_search.is_none();
     let list_id = id!(catalog_list, format!("{depth}-{}", feed.title));
     let shelves = !feed.groups.is_empty();
     let navigation = if shelves {
@@ -982,6 +956,61 @@ fn results(
     let end_reached = load_more.clone();
     let summary = feed_summary(&feed);
     let icon = feed.icon.clone();
+    let list = list(
+        items(
+            move || {
+                rows.get()
+                    .into_iter()
+                    .enumerate()
+                    .filter(|(_, row)| row_visible(row))
+                    .collect::<Vec<_>>()
+            },
+            |(i, _): &(usize, CatalogRow)| *i,
+        ),
+        move |slot| {
+            when(
+                move || matches!(slot.get().1, CatalogRow::Shelf(_)),
+                move || {
+                    shelf(a, move || match slot.get().1 {
+                        CatalogRow::Shelf(g) => g,
+                        _ => opds::Group::default(),
+                    })
+                },
+            )
+            .otherwise(move || catalog_row(a, slot, more_loading))
+        },
+    )
+    .on_select(move |i| match rows.get_untracked().get(i) {
+        Some(CatalogRow::Link(l)) => a.browse_named(l.url.clone(), false, l.title.clone()),
+        Some(CatalogRow::More) => load_more(),
+        Some(CatalogRow::Book(p)) => a.select_publication((**p).clone()),
+        // A shelf's books and its See All button handle their own taps.
+        Some(CatalogRow::Shelf(_)) | None => {}
+    })
+    .row_height(RowHeight::Automatic)
+    // About a dozen rows ahead of the end, the next page starts loading.
+    .on_end_reached(800., end_reached)
+    .id(list_id);
+    let list = if cfg!(any(
+        target_os = "ios",
+        target_os = "android",
+        target_env = "ohos"
+    )) {
+        // Reload replaces this result list (or its search stage), disposing the refresh control.
+        let refreshing = Signal::new(false);
+        pull_to_refresh(refreshing, list)
+            .on_refresh(move || {
+                if let Some(search) = &refresh_search {
+                    search();
+                } else {
+                    a.reload_catalog(page_id);
+                }
+            })
+            .id(id!(catalog_pull_refresh))
+            .any()
+    } else {
+        list.any()
+    };
     column((
         row((
             covers::favicon(move || icon.clone()),
@@ -1003,7 +1032,7 @@ fn results(
             .grow(Dimension::Width),
         ))
         .spacing(Space::M)
-        .padding(Space::L),
+        .padding(Insets::symmetric(16., 6.)),
         (!navigation.is_empty()).then(|| {
             let links = navigation.into_iter().enumerate().collect::<Vec<_>>();
             scroll(
@@ -1034,47 +1063,13 @@ fn results(
                     .id(id!(catalog_empty))
             },
         ),
-        list(
-            items(
-                move || {
-                    rows.get()
-                        .into_iter()
-                        .enumerate()
-                        .filter(|(_, row)| row_visible(row))
-                        .collect::<Vec<_>>()
-                },
-                |(i, _): &(usize, CatalogRow)| *i,
-            ),
-            move |slot| {
-                when(
-                    move || matches!(slot.get().1, CatalogRow::Shelf(_)),
-                    move || {
-                        shelf(a, move || match slot.get().1 {
-                            CatalogRow::Shelf(g) => g,
-                            _ => opds::Group::default(),
-                        })
-                    },
-                )
-                .otherwise(move || catalog_row(slot, more_loading))
-            },
-        )
-        .on_select(move |i| match rows.get_untracked().get(i) {
-            Some(CatalogRow::Link(l)) => a.browse_named(l.url.clone(), false, l.title.clone()),
-            Some(CatalogRow::More) => load_more(),
-            Some(CatalogRow::Book(p)) => a.select_publication((**p).clone()),
-            // A shelf's books and its See All button handle their own taps.
-            Some(CatalogRow::Shelf(_)) | None => {}
-        })
-        .row_height(RowHeight::Automatic)
-        // About a dozen rows ahead of the end, the next page starts loading.
-        .on_end_reached(800., end_reached)
-        .id(list_id)
-        .grow(Dimension::Both),
+        list.grow(Dimension::Both),
     ))
     .grow(Dimension::Both)
     .overlay(loading(a, depth))
 }
 fn catalog_row(
+    a: App,
     slot: ItemSlot<(usize, CatalogRow), usize>,
     more_loading: Signal<bool>,
 ) -> impl Piece {
@@ -1123,6 +1118,18 @@ fn catalog_row(
         .spacing(Space::XS)
         .align(HAlign::Leading)
         .grow(Dimension::Width),
+        when(
+            move || match slot.get().1 {
+                CatalogRow::Book(p) => a.local_edition(&p, None).is_some(),
+                _ => false,
+            },
+            move || {
+                label(res::str::in_library())
+                    .font(Font::Caption)
+                    .secondary()
+                    .id(id!(catalog_owned, slot.key()))
+            },
+        ),
         label(move || slot.get().1.count())
             .font(Font::Footnote)
             .secondary(),
@@ -1131,8 +1138,8 @@ fn catalog_row(
             .decorative(),
     ))
     .spacing(Space::M)
-    .padding(Space::L)
-    .height(96.)
+    .align(VAlign::Center)
+    .padding(Insets::symmetric(16., 4.))
 }
 /// One group of a grouped feed: a heading with the shelf's size and See All, above a
 /// horizontally scrolling row of covers.
@@ -1199,6 +1206,15 @@ fn shelf(a: App, group: impl Fn() -> opds::Group + Copy + 'static) -> impl Piece
                             .font(Font::Caption)
                             .secondary()
                             .single_line(),
+                        when(
+                            move || a.local_edition(&book.get().1, None).is_some(),
+                            || {
+                                label(res::str::in_library())
+                                    .font(Font::Caption)
+                                    .secondary()
+                                    .single_line()
+                            },
+                        ),
                     ))
                     .spacing(Space::XS)
                     .align(HAlign::Leading)
@@ -1212,11 +1228,10 @@ fn shelf(a: App, group: impl Fn() -> opds::Group + Copy + 'static) -> impl Piece
             .padding(Insets::symmetric(16., 0.)),
         )
         .horizontal()
-        .height(186.),
+        .height(202.),
     ))
     .spacing(Space::S)
-    .padding(Insets::symmetric(0., 12.))
-    .height(250.)
+    .padding(Insets::symmetric(0., 6.))
 }
 pub(crate) async fn load_feed(url: String) -> Result<opds::Feed, AppError> {
     let (bytes, final_url) = fetch_bytes(&url, 8 * 1024 * 1024, None).await?;

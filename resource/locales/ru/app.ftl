@@ -9,6 +9,8 @@ settings = Настройки
 error = Не удалось завершить:
 loading = Загрузка…
 downloading = Скачивание…
+in_library = В библиотеке
+importing_book = Импорт книги…
 chapter = Глава
 cancel = Отмена
 library_title = Ваша следующая глава
@@ -196,12 +198,9 @@ contents_empty = Подходящих глав нет.
 chapter_percent = { $percent } главы
 
 # Catalog discovery and recovery.
-catalog_heading = Найдите свою следующую книгу
-catalog_hint = Просматривайте независимые каталоги и добавляйте новые истории в библиотеку.
 catalog_empty = Добавьте каталог, чтобы начать поиск книг.
 catalog_no_results = Результатов нет. Попробуйте другой запрос или вернитесь к каталогу.
 retry = Повторить
-refresh = Обновить
 
 # Catalog shelves, facets and book availability.
 see_all = Показать все

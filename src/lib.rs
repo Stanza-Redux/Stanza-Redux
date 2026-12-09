@@ -6,6 +6,7 @@ use day_piece_webview::{JsHandle, LinkPolicy};
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
 use std::sync::Arc;
+mod acquisition;
 mod browser;
 mod catalog_config;
 mod content_restrictions;
@@ -474,7 +475,9 @@ struct App {
     book: Signal<Option<Arc<epub::Book>>>,
     status: Signal<String>,
     busy: Signal<bool>,
-    task: Signal<Option<day::TaskHandle>>,
+    catalog_books: Option<Memo<acquisition::BookIndex>>,
+    download: Signal<Option<acquisition::Download>>,
+    download_task: Signal<Option<day::TaskHandle>>,
     js: JsHandle,
     reader_scope: Signal<Option<Scope>>,
     ready: Signal<bool>,
@@ -495,13 +498,6 @@ impl App {
             .ok_or_else(|| AppError::new(res::str::database_unavailable))?
             .try_catalogs()
             .map_err(|e| AppError::from(e.to_string()))
-    }
-    fn cancel(self) {
-        if let Some(t) = self.task.get_untracked() {
-            t.abort()
-        }
-        self.task.set(None);
-        self.busy.set(false);
     }
     fn error(self, error: impl Into<AppError>) {
         let error = error.into();
@@ -541,74 +537,6 @@ impl App {
         // Closing it cancels pending work instead of reporting an expected ViewGone error.
         scope.on_cleanup(move || task.abort());
     }
-    fn acquire(self, url: String, metadata: metadata::Metadata) {
-        self.cancel();
-        self.busy.set(true);
-        let task = day::task(async move {
-            match fetch(&url, 64 * 1024 * 1024, self).await {
-                Ok((bytes, _)) => self.install_metadata(bytes, metadata).await,
-                Err(e) => self.error(e),
-            }
-        });
-        self.task.set(Some(task));
-    }
-    async fn install_metadata(self, bytes: Vec<u8>, metadata: metadata::Metadata) {
-        self.install_document(bytes, metadata, false).await
-    }
-    async fn install_document(self, bytes: Vec<u8>, metadata: metadata::Metadata, separate: bool) {
-        let Some(db) = self.database.get_untracked() else {
-            self.error(AppError::new(res::str::database_unavailable));
-            return;
-        };
-        let parsed = covers::background(move || {
-            let parsed = epub::parse(&bytes);
-            (bytes, parsed)
-        })
-        .await;
-        let (bytes, parsed) = match parsed {
-            Ok(v) => v,
-            Err(e) => {
-                self.error(e);
-                return;
-            }
-        };
-        match parsed {
-            Ok(mut b) => {
-                let existing = match db.try_book(&b.id) {
-                    Ok(existing) => existing,
-                    Err(e) => {
-                        self.error(e.to_string());
-                        return;
-                    }
-                };
-                if existing.is_some() {
-                    if let Some(existing) = db.metadata(&b.id) {
-                        b.metadata = existing;
-                    }
-                    self.busy.set(false);
-                    if separate {
-                        documents::reader_window(self, b);
-                    } else {
-                        self.open(b);
-                    }
-                    return;
-                }
-                b.metadata.supplement(&metadata);
-                match storage::store_book(&db, &b, bytes).await {
-                    Ok(()) => {
-                        self.busy.set(false);
-                        if separate {
-                            documents::reader_window(self, b);
-                        } else {
-                            self.open(b);
-                        }
-                    }
-                    Err(e) => self.error(e),
-                }
-            }
-            Err(e) => self.error(e),
-        }
-    }
     fn open(self, b: epub::Book) {
         if let Some(db) = self.database.get_untracked()
             && let Err(e) = db.opened(&b.id, now_ms() as i64)
@@ -627,7 +555,6 @@ impl App {
         self.status.set(String::new());
     }
     fn load(self, id: String) {
-        self.cancel();
         self.busy.set(true);
         day::task(async move {
             #[cfg(not(target_arch = "wasm32"))]
@@ -796,9 +723,6 @@ fn http_client() -> day_part_http::Client {
         .timeout_total(std::time::Duration::from_secs(90))
         .build()
 }
-async fn fetch(url: &str, limit: usize, app: App) -> Result<(Vec<u8>, String), AppError> {
-    fetch_bytes(url, limit, Some(app)).await
-}
 async fn fetch_bytes(
     url: &str,
     limit: usize,
@@ -832,14 +756,11 @@ async fn fetch_bytes(
         }
         bytes.extend(chunk);
         if let Some(app) = app {
-            let received = day::format_decimal(bytes.len() as f64 / 1048576., 1);
-            app.status.set(match total {
-                Some(n) => res::str::download_progress_total(res::str::DownloadProgressTotal {
-                    received,
-                    total: day::format_decimal(n as f64 / 1048576., 1),
-                })
-                .format(),
-                None => res::str::download_progress(received).format(),
+            app.download.update(|active| {
+                if let Some(download) = active {
+                    download.received = bytes.len() as u64;
+                    download.total = total.or(download.total);
+                }
             });
         }
     }
@@ -863,6 +784,7 @@ pub fn root() -> impl Piece {
     let database = database.ok();
     let a = App {
         document_window: false,
+        catalog_books: database.as_ref().map(storage::Library::catalog_books),
         database: Signal::new(database),
         section: Signal::new(AppSection::Library),
         reader_open: Signal::new(None),
@@ -879,7 +801,8 @@ pub fn root() -> impl Piece {
         book: Signal::new(None),
         status: Signal::new(database_error),
         busy: Signal::new(false),
-        task: Signal::new(None),
+        download: Signal::new(None),
+        download_task: Signal::new(None),
         js: JsHandle::new(),
         reader_scope: Signal::new(None),
         ready: Signal::new(false),
@@ -1176,14 +1099,13 @@ fn book_overview(
     .padding(Space::XL)
 }
 fn details(a: App, publication: opds::Publication) -> impl Piece {
-    let summary = |p: &opds::Publication| {
-        let mut metadata = p.metadata.clone();
-        metadata.description = p.description.clone();
-        metadata
-    };
-    let initial = summary(&publication);
     // Feeds often list summaries; the complete entry adds the description, subjects and links.
-    let shown = Signal::new(publication.detail.is_empty().then(|| initial.clone()));
+    let shown = Signal::new(
+        publication
+            .detail
+            .is_empty()
+            .then(|| publication.summary_metadata()),
+    );
     let current = Signal::new(publication.clone());
     let epub = Signal::new(publication.epub().cloned());
     let checking = Signal::new(false);
@@ -1195,7 +1117,9 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
             {
                 current.update(|p| p.supplement(full));
             }
-            shown.set(Some(summary(&current.get_untracked())));
+            shown.set(Some(
+                current.with_untracked(opds::Publication::summary_metadata),
+            ));
         }
         let p = current.get_untracked();
         if let Some(link) = p.epub() {
@@ -1218,10 +1142,10 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
         }
     });
     Scope::current().on_cleanup(move || task.abort());
+    let owned = Memo::new(move || a.local_edition(&current.get(), epub.get().as_ref()));
     when(
         move || !content_restrictions::publication_hidden(&current.get()),
         move || {
-            let initial = initial.clone();
             book_overview(
                 publication.title.clone(),
                 publication.author.clone(),
@@ -1233,34 +1157,10 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
                 ),
                 shown,
                 column((
-                    button(move || match epub.get().and_then(|l| l.length) {
-                        Some(n) => res::str::download_size(megabytes(n)).format(),
-                        None => res::str::download().format(),
-                    })
-                    .prominent()
-                    .enabled(move || {
-                        epub.get().is_some()
-                            && !a.busy.get()
-                            && !content_restrictions::publication_hidden(&current.get())
-                    })
-                    .action(move || {
-                        if content_restrictions::publication_hidden(&current.get_untracked()) {
-                            return;
-                        }
-                        if let Some(link) = epub.get_untracked() {
-                            let mut metadata =
-                                shown.get_untracked().unwrap_or_else(|| initial.clone());
-                            metadata.acquisition = link.url.clone();
-                            metadata.bytes = metadata.bytes.or(link.length);
-                            a.acquire(link.url, metadata);
-                        }
-                    })
-                    .id(id!(download_book))
-                    .height(50.)
-                    .grow(Dimension::Width),
+                    acquisition::controls(a, current, epub, shown, owned),
                     // Only while there is no download to offer: still checking, or why there is none.
                     when(
-                        move || epub.get().is_none(),
+                        move || owned.get().is_none() && epub.get().is_none(),
                         move || {
                             label(move || {
                                 if checking.get() || shown.get().is_none() {
@@ -1284,7 +1184,8 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
                     ),
                     when(
                         move || {
-                            epub.get().is_none()
+                            owned.get().is_none()
+                                && epub.get().is_none()
                                 && !checking.get()
                                 && shown.get().is_some()
                                 && !current.get().web.is_empty()
