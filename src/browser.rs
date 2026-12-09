@@ -16,7 +16,7 @@ impl CatalogRequest {
             Self::Feed(url) => load_feed(url).await,
             Self::Search(link, query) => {
                 let template = if link.mime.contains("opensearch") {
-                    let (bytes, url) = fetch_bytes(&link.url, 1024 * 1024, None).await?;
+                    let (bytes, url) = fetch_bytes(&link.url, 1024 * 1024).await?;
                     opds::open_search(&bytes, &url)?
                 } else {
                     link.url
@@ -1127,7 +1127,7 @@ fn catalog_row(
                 label(res::str::in_library())
                     .font(Font::Caption)
                     .secondary()
-                    .id(id!(catalog_owned, slot.key()))
+                    .id_of(move || id!(catalog_owned, slot.key()))
             },
         ),
         label(move || slot.get().1.count())
@@ -1234,7 +1234,7 @@ fn shelf(a: App, group: impl Fn() -> opds::Group + Copy + 'static) -> impl Piece
     .padding(Insets::symmetric(0., 6.))
 }
 pub(crate) async fn load_feed(url: String) -> Result<opds::Feed, AppError> {
-    let (bytes, final_url) = fetch_bytes(&url, 8 * 1024 * 1024, None).await?;
+    let (bytes, final_url) = fetch_bytes(&url, 8 * 1024 * 1024).await?;
     covers::background(move || opds::parse(&bytes, &final_url))
         .await
         .map_err(AppError::from)?

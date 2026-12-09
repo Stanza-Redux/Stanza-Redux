@@ -7,6 +7,7 @@ import tempfile
 from pathlib import Path
 import threading
 import unittest
+import xml.etree.ElementTree as ET
 from urllib.request import urlopen
 from unittest.mock import patch
 from catalog_server import Handler, FixtureServer
@@ -88,6 +89,16 @@ class CatalogFixtureTests(unittest.TestCase):
                 self.assertEqual(response.headers['Access-Control-Allow-Origin'], '*')
                 self.assertEqual(response.headers['Content-Length'], '1048576')
                 self.assertEqual(len(response.read(1)), 1)
+
+    def test_cancellable_book_advertises_its_download_size(self):
+        with urlopen(self.base + '/results?q=Alice') as response:
+            feed = ET.parse(response)
+        link = feed.find(".//{http://www.w3.org/2005/Atom}link[@href='/cancel-download.epub']")
+        self.assertIsNotNone(link)
+        size = int(link.attrib['length'])
+        self.assertGreater(size, 0)
+        with urlopen(self.base + link.attrib['href']) as response:
+            self.assertEqual(size, int(response.headers['Content-Length']))
 
     def test_search_template_uses_the_listening_port(self):
         with urlopen(self.base + '/search.xml') as response:

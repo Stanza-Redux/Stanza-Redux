@@ -723,17 +723,24 @@ fn http_client() -> day_part_http::Client {
         .timeout_total(std::time::Duration::from_secs(90))
         .build()
 }
-async fn fetch_bytes(
+async fn fetch_bytes(url: &str, limit: usize) -> Result<(Vec<u8>, String), AppError> {
+    let response = http_get(
+        &http_client(),
+        url,
+        "application/atom+xml, application/opds+json, */*",
+    )
+    .await?;
+    let final_url = response.url().to_owned();
+    Ok((read_body(response, limit, None).await?, final_url))
+}
+async fn http_get(
+    client: &day_part_http::Client,
     url: &str,
-    limit: usize,
-    app: Option<App>,
-) -> Result<(Vec<u8>, String), AppError> {
+    accept: &str,
+) -> Result<day_part_http::Streaming, AppError> {
     let url = opds::resolve(url, "")?;
-    let r = http_client()
-        .send_future(day_part_http::Request::get(url).header(
-            "Accept",
-            "application/atom+xml, application/opds+json, application/epub+zip, */*",
-        ))
+    let r = client
+        .send_future(day_part_http::Request::get(url).header("Accept", accept))
         .await
         .map_err(|e| AppError::detail(res::str::network_failed, e))?;
     if !(200..300).contains(&r.status()) {
@@ -742,10 +749,16 @@ async fn fetch_bytes(
             format!("HTTP {} · {}", r.status(), r.url()),
         ));
     }
+    Ok(r)
+}
+async fn read_body(
+    r: day_part_http::Streaming,
+    limit: usize,
+    app: Option<App>,
+) -> Result<Vec<u8>, AppError> {
     if r.expected_length().is_some_and(|n| n > limit as u64) {
         return Err(AppError::new(res::str::download_limit));
     }
-    let final_url = r.url().to_owned();
     let total = r.expected_length();
     let mut body = r.into_body();
     let mut bytes = Vec::new();
@@ -764,7 +777,7 @@ async fn fetch_bytes(
             });
         }
     }
-    Ok((bytes, final_url))
+    Ok(bytes)
 }
 pub fn root() -> impl Piece {
     catalog_config::initialize();
@@ -1133,9 +1146,7 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
             epub.set(Some(link.clone()));
         } else if let Some(item) = p.archive_item() {
             checking.set(true);
-            if let Ok((files, _)) =
-                fetch_bytes(&opds::archive_files_url(&item), 1 << 20, None).await
-            {
+            if let Ok((files, _)) = fetch_bytes(&opds::archive_files_url(&item), 1 << 20).await {
                 epub.set(opds::archive_epub(&item, &files));
             }
             checking.set(false);

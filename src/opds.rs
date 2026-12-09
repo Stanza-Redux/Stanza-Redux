@@ -442,7 +442,7 @@ pub enum Unavailable {
     Audio,
     Other,
 }
-fn top_link(f: &mut Feed, l: Link) {
+fn top_link(f: &mut Feed, mut l: Link) {
     if rel(&l, "icon") {
         f.icon = l.url.clone();
     }
@@ -450,7 +450,19 @@ fn top_link(f: &mut Feed, l: Link) {
         f.next = Some(l.url.clone())
     }
     if rel(&l, "search") {
-        f.search = Some(l.clone())
+        // Gutenberg's legacy Atom feeds still advertise this missing OpenSearch
+        // description. The catalog itself accepts an encoded query.
+        if l.mime.contains("opensearch")
+            && matches!(
+                l.url.as_str(),
+                "https://www.gutenberg.org/catalog/osd-books.xml"
+                    | "http://www.gutenberg.org/catalog/osd-books.xml"
+            )
+        {
+            l.url = "https://www.gutenberg.org/ebooks/search.opds/?query={searchTerms}".into();
+            l.mime = "application/atom+xml;profile=opds-catalog".into();
+        }
+        f.search = Some(l);
     }
 }
 fn base_at(n: roxmltree::Node, base: &str) -> String {
@@ -979,6 +991,26 @@ mod tests {
         assert_eq!(p.metadata.pages, Some(123));
         assert_eq!(p.description, "A & B");
         assert_eq!(p.cover, "https://example.org/medium.jpg");
+    }
+    #[test]
+    fn legacy_gutenberg_search_uses_the_catalog_endpoint() {
+        let feed = br#"<feed xmlns="http://www.w3.org/2005/Atom"><title>Books</title>
+            <link rel="search" type="application/opensearchdescription+xml" href="/catalog/osd-books.xml"/>
+            </feed>"#;
+        let gutenberg = parse(feed, "https://www.gutenberg.org/ebooks/search.opds/").unwrap();
+        let link = gutenberg.search.unwrap();
+        assert!(is_feed(&link.mime));
+        assert_eq!(
+            search_url(&link.url, "Jules Verne & Nemo").unwrap(),
+            "https://www.gutenberg.org/ebooks/search.opds/?query=Jules+Verne+%26+Nemo"
+        );
+
+        let other = parse(feed, "https://example.org/books/")
+            .unwrap()
+            .search
+            .unwrap();
+        assert_eq!(other.mime, "application/opensearchdescription+xml");
+        assert_eq!(other.url, "https://example.org/catalog/osd-books.xml");
     }
     #[test]
     fn search_encoding() {

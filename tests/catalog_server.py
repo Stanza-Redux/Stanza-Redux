@@ -152,6 +152,12 @@ class Handler(BaseHTTPRequestHandler):
                 {'metadata': {'title': title}, 'images': [{'href': cover}], 'links': [{'href': '/alice.epub', 'type': 'application/epub+zip'}]}
                 for title, cover in [('Delayed cover', '/slow-cover.jpg'), ('Broken cover', '/bad-cover.jpg'), ('Missing cover', '/missing-cover.jpg')]
             ]}).encode()
+        elif path == '/catalog/acquire.epub':
+            # Synthetic browser download page, served at the EPUB URL as by Standard Ebooks.
+            mime = 'application/xhtml+xml; charset=utf-8'
+            data = (b'<!DOCTYPE html><html xmlns="http://www.w3.org/1999/xhtml"><head>'
+                    b'<meta http-equiv="refresh" content="0; url=../alice.epub?download=1&amp;format=epub"/>'
+                    b'</head><body></body></html>')
         elif path in ('/alice.epub', '/cancel-download.epub'):
             data, mime = BOOK.read_bytes(), 'application/epub+zip'
         elif path == '/search.xml':
@@ -174,10 +180,18 @@ class Handler(BaseHTTPRequestHandler):
             mime = 'application/opds+json'
             data = json.dumps({'metadata': {'title': 'OPDS 2 fixture'}, 'publications': [{'metadata': {'title': 'Alice in Wonderland', 'author': 'Lewis Carroll'}, 'images': [{'href': '/cover.jpg'}], 'links': [{'href': '/alice.epub', 'type': 'application/epub+zip', 'rel': 'http://opds-spec.org/acquisition/open-access'}]}]}).encode()
         elif path in ('/catalog', '/results', '/page2'):
-            data = b'''<feed xmlns="http://www.w3.org/2005/Atom"><title>Stanza test catalog</title><link rel="search" type="application/opensearchdescription+xml" href="/search.xml"/><link rel="next" href="/page2"/><entry><title>Alice in Wonderland</title><author><name>Lewis Carroll</name></author><summary>A local acquisition fixture.</summary><link rel="http://opds-spec.org/image/thumbnail" href="/cover.jpg"/><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/alice.epub"/></entry></feed>'''
+            data = b'''<feed xmlns="http://www.w3.org/2005/Atom"><title>Stanza test catalog</title><link rel="search" type="application/opensearchdescription+xml" href="/search.xml"/><link rel="next" href="/page2"/><entry><title>Alice in Wonderland</title><author><name>Lewis Carroll</name></author><summary>A local acquisition fixture.</summary><link rel="http://opds-spec.org/image/thumbnail" href="/cover.jpg"/><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/catalog/acquire.epub"/></entry></feed>'''
             if path == '/results':
+                # The walkthrough checks determinate progress before cancelling. Some transports
+                # deliver the response headers and body together, so publish the size in OPDS.
+                entry = (
+                    '<entry><title>Cancellation test book</title>'
+                    '<link rel="http://opds-spec.org/acquisition/open-access" '
+                    f'type="application/epub+zip" href="/cancel-download.epub" length="{BOOK.stat().st_size}"/>'
+                    '</entry>'
+                ).encode()
                 data = data.replace(b'Stanza test catalog', b'Search results').replace(
-                    b'</feed>', b'<entry><title>Cancellation test book</title><link rel="http://opds-spec.org/acquisition/open-access" type="application/epub+zip" href="/cancel-download.epub"/></entry></feed>')
+                    b'</feed>', entry + b'</feed>')
         else:
             status, data = 404, b'Not found'
         if path == '/search.xml':

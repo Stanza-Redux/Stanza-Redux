@@ -138,7 +138,7 @@ async fn load(url: String) -> Cover {
             }
             day_part_filesystem::read_future(path).await.ok()?
         } else {
-            fetch_bytes(&url, 4 * 1024 * 1024, None).await.ok()?.0
+            fetch_bytes(&url, 4 * 1024 * 1024).await.ok()?.0
         };
         #[cfg(not(target_arch = "wasm32"))]
         let bytes = background(move || thumbnail(bytes)).await.ok()?.ok()?;

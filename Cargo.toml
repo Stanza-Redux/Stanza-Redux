@@ -47,6 +47,7 @@ hex = "0.4"
 percent-encoding = "2"
 day = { package = "day-app", version = "0.*", features = ["model"] }
 day-persistence = "0.*"
+html5gum = { version = "0.9", default-features = false }
 
 [build-dependencies]
 day-build = "0.*"

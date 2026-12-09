@@ -12,21 +12,99 @@ pub struct Download {
     importing: bool,
 }
 impl Download {
-    fn message(&self) -> String {
+    fn fraction(&self) -> Option<f64> {
+        if self.importing {
+            return Some(1.);
+        }
+        Some((self.received as f64 / self.total.filter(|n| *n > 0)? as f64).clamp(0., 1.))
+    }
+    fn button_title(&self) -> String {
         if self.importing {
             return res::str::importing_book().format();
         }
-        let received = day::format_decimal(self.received as f64 / 1_048_576., 1);
-        match self.total {
-            Some(n) => res::str::download_progress_total(res::str::DownloadProgressTotal {
-                received,
-                total: day::format_decimal(n as f64 / 1_048_576., 1),
-            }),
-            None if self.received == 0 => res::str::downloading(),
-            None => res::str::download_progress(received),
-        }
-        .format()
+        let progress = match self.fraction() {
+            Some(fraction) => day::format_percent(fraction, 0),
+            None if self.received == 0 => res::str::downloading().format(),
+            None => megabytes(self.received),
+        };
+        res::str::cancel_download_progress(progress).format()
     }
+}
+
+/// Some OPDS acquisition URLs return a browser download page before the EPUB.
+/// Follow only its immediate, declarative navigation. Keep the stable catalog URL
+/// as the edition identity; the destination can contain a short-lived token.
+async fn fetch_epub(url: &str, app: App) -> Result<Vec<u8>, AppError> {
+    let client = http_client();
+    let mut url = url.to_owned();
+    let mut visited = Vec::new();
+    loop {
+        let response = http_get(
+            &client,
+            &url,
+            "application/epub+zip, application/octet-stream;q=0.9, */*;q=0.1",
+        )
+        .await?;
+        let mime = response
+            .header("Content-Type")
+            .unwrap_or_default()
+            .split(';')
+            .next()
+            .unwrap_or_default()
+            .trim();
+        if !mime.eq_ignore_ascii_case("text/html")
+            && !mime.eq_ignore_ascii_case("application/xhtml+xml")
+        {
+            return read_body(response, 64 * 1024 * 1024, Some(app)).await;
+        }
+        let base = response.url().to_owned();
+        if visited.len() == 3 || visited.contains(&base) {
+            return Err(AppError::new(res::str::download_web_page));
+        }
+        let page = read_body(response, 512 * 1024, None).await?;
+        url = download_destination(&page, &base)
+            .ok_or_else(|| AppError::new(res::str::download_web_page))?;
+        visited.push(base);
+    }
+}
+
+fn download_destination(page: &[u8], document_url: &str) -> Option<String> {
+    use html5gum::{DefaultEmitter, Token, Tokenizer};
+    let mut emitter = DefaultEmitter::<()>::default();
+    emitter.naively_switch_states(true);
+    let mut base = None;
+    for token in Tokenizer::new_with_emitter(page, emitter).flatten() {
+        let tag = match token {
+            Token::EndTag(tag) if tag.name.as_slice() == b"head" => break,
+            Token::StartTag(tag) if tag.name.as_slice() == b"body" => break,
+            Token::StartTag(tag) => tag,
+            _ => continue,
+        };
+        let attr = |name: &[u8]| std::str::from_utf8(&tag.attributes.get(name)?.value).ok();
+        match tag.name.as_slice() {
+            b"base" if base.is_none() => {
+                base = attr(b"href").and_then(|s| opds::resolve(document_url, s).ok())
+            }
+            b"meta"
+                if attr(b"http-equiv")
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case("refresh")) =>
+            {
+                let Some((delay, target)) = attr(b"content").and_then(|v| v.split_once(';')) else {
+                    continue;
+                };
+                let Some((key, href)) = target.split_once('=') else {
+                    continue;
+                };
+                let href = href.trim().trim_matches(['\'', '"']);
+                if delay.trim() == "0" && key.trim().eq_ignore_ascii_case("url") && !href.is_empty()
+                {
+                    return opds::resolve(base.as_deref().unwrap_or(document_url), href).ok();
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 impl App {
@@ -92,8 +170,8 @@ impl App {
             importing: false,
         }));
         let task = day::task(async move {
-            let result = match fetch_bytes(&link.url, 64 * 1024 * 1024, Some(self)).await {
-                Ok((bytes, _)) => {
+            let result = match fetch_epub(&link.url, self).await {
+                Ok(bytes) => {
                     self.download.update(|active| {
                         if let Some(d) = active {
                             d.importing = true;
@@ -127,49 +205,6 @@ impl App {
     }
 }
 
-fn transfer(a: App) -> impl Piece {
-    let fraction = move || {
-        a.download.with(|d| {
-            let d = d.as_ref()?;
-            if d.importing {
-                return Some(1.);
-            }
-            Some(d.received as f64 / d.total.filter(|&n| n > 0)? as f64)
-        })
-    };
-    column((
-        when(
-            move || fraction().is_some(),
-            move || {
-                progress(move || fraction().unwrap_or_default())
-                    .a11y(|a| a.role(Role::Meter).label(res::str::downloading()))
-                    .id(id!(download_bar))
-                    .grow(Dimension::Width)
-            },
-        )
-        .otherwise(spinner),
-        label(move || {
-            a.download
-                .with(|d| d.as_ref().map(Download::message).unwrap_or_default())
-        })
-        .font(Font::Footnote)
-        .secondary(),
-        when(
-            move || {
-                a.download
-                    .with(|d| d.as_ref().is_some_and(|d| !d.importing))
-            },
-            move || {
-                button(res::str::cancel())
-                    .action(move || a.cancel_download())
-                    .id(id!(cancel_download))
-            },
-        ),
-    ))
-    .spacing(Space::S)
-    .id(id!(download_progress))
-}
-
 pub fn controls(
     a: App,
     current: Signal<opds::Publication>,
@@ -177,36 +212,40 @@ pub fn controls(
     shown: Signal<Option<metadata::Metadata>>,
     owned: Memo<Option<String>>,
 ) -> impl Piece {
-    when(
+    let transfer = move || {
+        a.download.with(|d| {
+            d.as_ref()
+                .filter(|d| epub.with(|l| l.as_ref().is_some_and(|l| l.url == d.url)))
+                .cloned()
+        })
+    };
+    let action = when(
+        move || transfer().is_some(),
         move || {
-            a.download.with(|d| {
-                d.as_ref()
-                    .is_some_and(|d| epub.with(|l| l.as_ref().is_some_and(|l| l.url == d.url)))
-            })
+            button(move || transfer().map(|d| d.button_title()).unwrap_or_default())
+                .plain()
+                .enabled(move || transfer().is_some_and(|d| !d.importing))
+                .action(move || a.cancel_download())
+                .id(id!(cancel_download))
+                .height(50.)
+                .grow(Dimension::Width)
         },
-        move || transfer(a),
     )
     .otherwise(move || {
         when(
             move || owned.get().is_some(),
             move || {
-                column((
-                    label(res::str::in_library())
-                        .font(Font::Footnote)
-                        .secondary(),
-                    button(res::str::read())
-                        .prominent()
-                        .enabled(move || !a.busy.get())
-                        .action(move || {
-                            if let Some(id) = owned.get() {
-                                a.load(id);
-                            }
-                        })
-                        .id(id!(read_catalog_book))
-                        .height(50.)
-                        .grow(Dimension::Width),
-                ))
-                .spacing(Space::XS)
+                button(res::str::open_book())
+                    .plain()
+                    .enabled(move || !a.busy.get())
+                    .action(move || {
+                        if let Some(id) = owned.get() {
+                            a.load(id);
+                        }
+                    })
+                    .id(id!(read_catalog_book))
+                    .height(50.)
+                    .grow(Dimension::Width)
             },
         )
         .otherwise(move || {
@@ -214,7 +253,7 @@ pub fn controls(
                 Some(n) => res::str::download_size(megabytes(n)).format(),
                 None => res::str::download().format(),
             })
-            .prominent()
+            .plain()
             .enabled(move || epub.get().is_some() && !a.busy.get() && a.download.get().is_none())
             .action(move || {
                 let p = current.get_untracked();
@@ -232,5 +271,77 @@ pub fn controls(
             .height(50.)
             .grow(Dimension::Width)
         })
+    });
+    let track = canvas(move |draw, size| {
+        let rect = Rect::new(0., 0., size.width, size.height);
+        let shape = Shape::RoundedRect(rect, 10.);
+        draw.fill(shape.clone(), SystemColor::Accent.with_alpha(0.14));
+        if let Some(fraction) = transfer().and_then(|d| d.fraction()) {
+            let width = size.width * fraction;
+            let left = if is_rtl() { size.width - width } else { 0. };
+            draw.clipped(shape, |draw| {
+                draw.fill(
+                    Shape::Rect(Rect::new(left, 0., width, size.height)),
+                    SystemColor::Accent.with_alpha(0.36),
+                );
+            });
+        }
     })
+    .a11y(|a| a.decorative())
+    .id_of(move || {
+        if transfer().and_then(|d| d.fraction()).is_some() {
+            id!(download_bar)
+        } else {
+            id!(download_track)
+        }
+    })
+    .height(50.)
+    .grow(Dimension::Width)
+    .overlay_aligned(
+        Alignment::Leading,
+        when(
+            move || transfer().is_some_and(|d| d.fraction().is_none()),
+            || {
+                spinner()
+                    .frame(18., 18.)
+                    .padding(Space::S)
+                    .a11y(|a| a.decorative())
+            },
+        ),
+    );
+    zstack((track, action))
+        .height(50.)
+        .grow(Dimension::Width)
+        .id(id!(catalog_book_action))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::download_destination;
+
+    #[test]
+    fn resolves_the_download_pages_immediate_refresh() {
+        let page = br#"<!doctype html><html><head><base href="/files/">
+            <meta HTTP-EQUIV="Refresh" content="0; URL='book.epub?token=test&amp;edition=1'">
+            </head></html>"#;
+        assert_eq!(
+            download_destination(page, "https://example.org/catalog/book.epub").as_deref(),
+            Some("https://example.org/files/book.epub?token=test&edition=1")
+        );
+    }
+
+    #[test]
+    fn ignores_pages_without_an_immediate_http_download() {
+        for page in [
+            "<head><meta http-equiv='refresh' content='5; url=shop'></head>",
+            "<head><meta http-equiv='refresh' content='0; url=file:///book.epub'></head>",
+            "<head><script>let tag = \"<meta http-equiv=refresh content='0; url=wrong'>\"</script></head>",
+            "<body><a href='sample.epub'>Sample</a></body>",
+        ] {
+            assert_eq!(
+                download_destination(page.as_bytes(), "https://example.org/"),
+                None
+            );
+        }
+    }
 }
