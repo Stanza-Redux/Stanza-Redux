@@ -271,3 +271,4 @@ error_details = Технические сведения: { $details }
 
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
+edition_file_details = Сведения об издании и файле

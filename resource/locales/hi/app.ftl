@@ -267,3 +267,4 @@ error_details = तकनीकी विवरण: { $details }
 
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
+edition_file_details = संस्करण और फ़ाइल का विवरण

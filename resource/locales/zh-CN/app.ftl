@@ -263,3 +263,4 @@ error_details = 技术详情：{ $details }
 
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
+edition_file_details = 版本和文件详情

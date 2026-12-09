@@ -100,6 +100,24 @@ pub fn plain(s: &str) -> String {
         .replace("&lt;", "<")
         .replace("&gt;", ">")
 }
+fn metadata_rows(rows: &[(String, String)]) -> impl Piece + use<> {
+    column(
+        rows.iter()
+            .filter(|(_, value)| !value.trim().is_empty())
+            .map(|(caption, value)| {
+                column((
+                    label(caption.clone()).font(Font::Footnote).secondary(),
+                    label(value.clone()),
+                ))
+                .align(HAlign::Leading)
+                .spacing(Space::XS)
+                .padding(Space::XS)
+            })
+            .collect::<Vec<_>>(),
+    )
+    .align(HAlign::Leading)
+}
+
 pub fn panel(m: Metadata) -> impl Piece {
     // People by role, in the order the catalog lists them; without roles, one Contributors row.
     let mut credits: Vec<(String, String)> = Vec::new();
@@ -120,13 +138,10 @@ pub fn panel(m: Metadata) -> impl Piece {
         (res::str::published().format(), m.published),
         (res::str::language().format(), m.languages.join(", ")),
         (res::str::series().format(), m.series),
-        (
-            res::str::identifier().format(),
-            m.identifiers.join(
-                "
-",
-            ),
-        ),
+    ];
+    rows.extend(credits);
+    let mut edition = vec![
+        (res::str::identifier().format(), m.identifiers.join("\n")),
         (res::str::rights().format(), m.rights),
         (res::str::updated().format(), m.modified),
         (
@@ -134,13 +149,6 @@ pub fn panel(m: Metadata) -> impl Piece {
             res::str::format_epub().format(),
         ),
     ];
-    // After Series, where Contributors stood.
-    let series = res::str::series().format();
-    let at = rows
-        .iter()
-        .position(|(l, _)| *l == series)
-        .map_or(rows.len(), |i| i + 1);
-    rows.splice(at..at, credits);
     if let Some(n) = m.pages {
         rows.push((res::str::pages().format(), n.to_string()));
     }
@@ -148,12 +156,11 @@ pub fn panel(m: Metadata) -> impl Piece {
         rows.push((res::str::chapters().format(), n.to_string()));
     }
     if let Some(n) = m.bytes {
-        rows.push((
+        edition.push((
             res::str::file_size().format(),
             res::str::file_size_mb(day::format_decimal(n as f64 / 1048576., 1)).format(),
         ));
     }
-    rows.retain(|(_, v)| !v.trim().is_empty());
     let has_description = !m.description.is_empty();
     column((
         has_description.then(|| {
@@ -164,19 +171,13 @@ pub fn panel(m: Metadata) -> impl Piece {
             .align(HAlign::Leading)
             .spacing(Space::M)
         }),
-        section((each(
-            items(move || rows.clone(), |r: &(String, String)| r.0.clone()),
-            |r| {
-                column((
-                    label(move || r.get().0).font(Font::Footnote).secondary(),
-                    label(move || r.get().1),
-                ))
-                .align(HAlign::Leading)
-                .spacing(Space::XS)
-                .padding(Space::XS)
-            },
-        ),))
-        .title(res::str::book_information()),
+        rows.iter()
+            .any(|(_, value)| !value.trim().is_empty())
+            .then(|| section((metadata_rows(&rows),)).title(res::str::book_information())),
+        disclosure_group(res::str::edition_file_details(), move || {
+            metadata_rows(&edition).id(id!(book_edition_fields))
+        })
+        .id(id!(book_edition_details)),
     ))
     .align(HAlign::Leading)
     .spacing(Space::XL)

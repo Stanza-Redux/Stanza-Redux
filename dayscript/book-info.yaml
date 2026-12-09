@@ -17,7 +17,14 @@ flow:
   - assert_visible: { id: publication_title }
   - screenshot: { name: remote-book-overview }
   - scroll_to: { id: book_metadata }
+  - assert_missing: { id: book_edition_fields }
+  - scroll_to: { id: book_edition_details }
+  - tap: { id: book_edition_details }
+  - assert_visible: { id: book_edition_fields }
+  - scroll_to: { id: book_edition_fields }
   - screenshot: { name: remote-book-metadata }
+  - tap: { id: book_edition_details }
+  - assert_missing: { id: book_edition_fields }
   - nav_back: { native: true, only_on: [uikit, material] }
   - nav_back: { native: true, only_on: [uikit, material] }
   - navigate: { route: library }

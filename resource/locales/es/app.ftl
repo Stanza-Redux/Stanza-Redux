@@ -267,3 +267,4 @@ error_details = Detalles técnicos: { $details }
 
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
+edition_file_details = Detalles de la edición y del archivo

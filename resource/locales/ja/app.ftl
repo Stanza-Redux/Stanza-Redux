@@ -263,3 +263,4 @@ error_details = 技術的な詳細：{ $details }
 
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
+edition_file_details = 版とファイルの詳細
