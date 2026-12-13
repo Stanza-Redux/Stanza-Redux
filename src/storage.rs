@@ -3,7 +3,7 @@
 use crate::{Saved, opds};
 use day::prelude::*;
 use day_persistence::prelude::*;
-use day_persistence::{CountQuery, DbError, DbErrorKind, Fetch, Query};
+use day_persistence::{CountQuery, DbError, DbErrorKind, Fetch, Query, QueryBuilder};
 
 pub const SEARCH_INDEX_VERSION: u32 = 2;
 /// Searchable chapter text as (content id, text) pairs, built off the UI thread.
@@ -453,10 +453,13 @@ impl Library {
         })
     }
     pub fn catalog_query(&self) -> Query<CatalogRecord> {
+        self.catalog_rows().live()
+    }
+    /// The catalogs in list order, for a one-shot read.
+    fn catalog_rows(&self) -> QueryBuilder<'_, CatalogRecord> {
         self.db
             .query::<CatalogRecord>()
             .sort(CatalogRecord::rank().asc())
-            .live()
     }
     // Snapshot helpers are for import/export and commands; list views bind Query directly.
     #[cfg(test)]
@@ -518,7 +521,6 @@ impl Library {
         self.db
             .query::<BookRecord>()
             .sort(BookRecord::added().desc())
-            .live()
             .try_collect()
             .map(|rows| rows.into_iter().map(Saved::from).collect())
     }
@@ -590,14 +592,13 @@ impl Library {
         }
         let progress = (progress.clamp(0., 1.) * 1_000_000.).round() / 1_000_000.;
         let id = format!("{book}:{chapter}:{progress:.6}");
-        if self.db.try_get::<BookmarkRecord>(id.clone())?.is_none() {
-            self.db.insert(BookmarkRecord {
-                id,
-                book: One::to(book.to_owned()),
-                chapter,
-                progress,
-                title,
-            });
+        if self.db.insert_new(BookmarkRecord {
+            id,
+            book: One::to(book.to_owned()),
+            chapter,
+            progress,
+            title,
+        })? {
             self.db.save()?;
         }
         Ok(())
@@ -634,7 +635,7 @@ impl Library {
         self.db.save()
     }
     pub fn try_catalogs(&self) -> Result<Vec<opds::Link>, DbError> {
-        self.catalog_query().try_collect().map(|rows| {
+        self.catalog_rows().try_collect().map(|rows| {
             rows.into_iter()
                 .map(|c| opds::Link {
                     title: c.title,
@@ -652,7 +653,7 @@ impl Library {
     /// Store the reader's own edit of the list. Removing a published default records that, and
     /// renaming one makes it the reader's own, so `sync_defaults` leaves both decisions alone.
     pub fn save_catalogs(&self, catalogs: &[opds::Link]) -> Result<(), DbError> {
-        for id in self.catalog_query().try_ids()? {
+        for id in self.catalog_rows().try_ids()? {
             if let Some(old) = self.db.try_get::<CatalogRecord>(id)?
                 && !catalogs.iter().any(|c| c.url == old.url().read())
             {
@@ -665,11 +666,10 @@ impl Library {
         }
         for (rank, c) in catalogs.iter().enumerate() {
             if let Some(old) = self.db.try_get::<CatalogRecord>(c.url.clone())? {
-                if old.title().read() != c.title {
-                    old.title().write(c.title.clone());
+                if old.title().write_if_changed(c.title.clone()) {
                     old.default_id().write(String::new());
                 }
-                old.rank().write(rank as u32);
+                old.rank().write_if_changed(rank as u32);
             } else {
                 self.db.insert(CatalogRecord {
                     url: c.url.clone(),
@@ -688,7 +688,7 @@ impl Library {
         &self,
         defaults: &[crate::default_catalogs::DefaultCatalog],
     ) -> Result<(), DbError> {
-        let before = self.catalog_query().try_collect()?;
+        let before = self.catalog_rows().try_collect()?;
         let mut next: Vec<CatalogRecord> = before
             .iter()
             .filter(|c| c.default_id.is_empty() || defaults.iter().any(|d| d.id == c.default_id))
@@ -727,20 +727,15 @@ impl Library {
         if next == before {
             return Ok(());
         }
-        for old in &before {
-            if !next.iter().any(|c| c.url == old.url) {
-                self.db.delete::<CatalogRecord>(old.url.clone())?;
-            }
-        }
+        self.db.delete_all::<CatalogRecord>(
+            before
+                .iter()
+                .filter(|old| !next.iter().any(|c| c.url == old.url))
+                .map(|old| old.url.clone()),
+        )?;
+        // Rows that kept their place and wording are left untouched.
         for c in next {
-            if let Some(old) = self.db.try_get::<CatalogRecord>(c.url.clone())? {
-                old.title().write(c.title);
-                old.description().write(c.description);
-                old.default_id().write(c.default_id);
-                old.rank().write(c.rank);
-            } else {
-                self.db.insert(c);
-            }
+            self.db.put(c)?;
         }
         self.db.save()
     }
