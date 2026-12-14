@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-use day_persistence::{DbError, RowChange, SqliteConnection, Value};
+use day_persistence::{DbError, RowChange, SqliteConnection, SqliteConnectionExt, Value};
 use day_sync::{Application, BookmarkValue, Change, RecordKey, assets::AssetRef};
 use serde::{Deserialize, Serialize};
 
@@ -30,17 +30,6 @@ pub(super) enum Field {
     },
 }
 
-pub(super) fn rows(
-    c: &mut dyn SqliteConnection,
-    sql: &str,
-    params: &[Value],
-) -> Result<Vec<Vec<Value>>, DbError> {
-    let mut out = Vec::new();
-    c.query(sql, params, &mut |r| {
-        out.push((0..r.len()).map(|i| r.get(i)).collect())
-    })?;
-    Ok(out)
-}
 fn bad() -> DbError {
     DbError::driver("stanza.sync.invalid_record")
 }
@@ -118,7 +107,9 @@ impl Application for LibraryProfile {
         c.execute_batch(include_str!("library.sql"))
     }
     fn before_import(&self, c: &mut dyn SqliteConnection) -> Result<(), DbError> {
-        if !rows(c, "SELECT 1 FROM stanza_sync_pending LIMIT 1", &[])?.is_empty() {
+        if c.query_one::<(i64,)>("SELECT 1 FROM stanza_sync_pending LIMIT 1", &[])?
+            .is_some()
+        {
             return Err(DbError::new(
                 day_persistence::DbErrorKind::Busy,
                 "stanza.sync.pending_local_edits",
@@ -128,7 +119,7 @@ impl Application for LibraryProfile {
     }
     fn before_freeze(&self, c: &mut dyn SqliteConnection) -> Result<(), DbError> {
         self.before_import(c)?;
-        if rows(c, "SELECT 1 FROM stanza_sync_uploads UNION ALL SELECT 1 FROM stanza_sync_file_repairs r JOIN books b ON b.id=r.book LIMIT 1", &[])?.is_empty() {
+        if c.query_one::<(i64,)>("SELECT 1 FROM stanza_sync_uploads UNION ALL SELECT 1 FROM stanza_sync_file_repairs r JOIN books b ON b.id=r.book LIMIT 1", &[])?.is_none() {
             Ok(())
         } else {
             Err(DbError::driver("stanza.sync.pending_uploads"))
@@ -150,17 +141,14 @@ impl Application for LibraryProfile {
         _: &[RowChange],
     ) -> Result<Vec<Change>, DbError> {
         let mut changes = Vec::new();
-        for r in rows(
-            c,
+        for (field, book, item, body) in c.query_as::<(String, String, String, Option<String>)>(
             "SELECT field,book,item,body FROM stanza_sync_pending",
             &[],
         )? {
-            let key = key(r[0].as_text()?, r[1].as_text()?, r[2].as_text()?);
-            let value: Option<Field> = if r[3] == Value::Null {
-                None
-            } else {
-                Some(serde_json::from_str(r[3].as_text()?).map_err(|_| bad())?)
-            };
+            let key = key(&field, &book, &item);
+            let value: Option<Field> = body
+                .map(|body| serde_json::from_str(&body).map_err(|_| bad()))
+                .transpose()?;
             changes.push(key.change(value.as_ref()).map_err(|_| bad())?);
         }
         c.execute_batch("DELETE FROM stanza_sync_pending")?;
@@ -187,42 +175,38 @@ impl Application for LibraryProfile {
                 c.execute("INSERT INTO stanza_sync_values VALUES(?,?,?,?,?) ON CONFLICT(object) DO UPDATE SET body=excluded.body",&[text(id),text(&key.field),text(&book),text(&item),text(&v.title)])?;
                 apply(c, &book, &item, &body)?;
                 if matches!(body, Field::Catalog { .. }) {
-                    for r in rows(
-                        c,
+                    for (item, body) in c.query_as::<(String, String)>(
                         "SELECT item,body FROM stanza_sync_values WHERE book=? AND field IN ('position','opened','bookmark')",
                         &[text(&book)],
                     )? {
                         apply(
                             c,
                             &book,
-                            r[0].as_text()?,
-                            &serde_json::from_str(r[1].as_text()?).map_err(|_| bad())?,
+                            &item,
+                            &serde_json::from_str(&body).map_err(|_| bad())?,
                         )?;
                     }
                 }
             }
             None => {
-                for r in rows(
-                    c,
+                for (field, book, item) in c.query_as::<(String, String, String)>(
                     "SELECT field,book,item FROM stanza_sync_values WHERE object=?",
                     &[text(id)],
                 )? {
-                    match r[0].as_text()? {
+                    let book = [text(&book)];
+                    match field.as_str() {
                         "catalog" => {
-                            c.execute("DELETE FROM books WHERE id=?", &r[1..2])?;
-                            c.execute("DELETE FROM stanza_sync_uploads WHERE book=?", &r[1..2])?;
+                            c.execute("DELETE FROM books WHERE id=?", &book)?;
+                            c.execute("DELETE FROM stanza_sync_uploads WHERE book=?", &book)?;
                         }
                         "opened" => {
-                            c.execute("UPDATE books SET opened=0 WHERE id=?", &r[1..2])?;
+                            c.execute("UPDATE books SET opened=0 WHERE id=?", &book)?;
                         }
                         "position" => {
-                            c.execute(
-                                "UPDATE books SET chapter=0,progress=0 WHERE id=?",
-                                &r[1..2],
-                            )?;
+                            c.execute("UPDATE books SET chapter=0,progress=0 WHERE id=?", &book)?;
                         }
                         "bookmark" => {
-                            c.execute("DELETE FROM bookmarks WHERE id=?", &r[2..3])?;
+                            c.execute("DELETE FROM bookmarks WHERE id=?", &[text(&item)])?;
                         }
                         _ => {}
                     }
@@ -239,12 +223,11 @@ fn apply(
     item: &str,
     body: &Field,
 ) -> Result<(), DbError> {
-    if !rows(
-        c,
+    if c.query_one::<(i64,)>(
         "SELECT 1 FROM stanza_sync_hidden WHERE book=?",
         &[text(book)],
     )?
-    .is_empty()
+    .is_some()
     {
         return Ok(());
     }

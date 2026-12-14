@@ -8,14 +8,14 @@ mod progress;
 mod schedule;
 use crate::{App, res, storage::Library};
 use day::prelude::*;
-use day_persistence::{DbError, Sqlite, Value};
+use day_persistence::{DbError, Sqlite, SqliteConnectionExt, Value};
 use day_sync::{Error, Identity, Replica, Space as SyncSpace, Store, assets};
 use day_sync_webdav::{
     WebDavStore,
     webdav::{Authentication, Client, Endpoint, Policy},
 };
 use diagnostics::{Failure, Stage};
-use profile::{Field, LibraryProfile, PROFILE, rows};
+use profile::{Field, LibraryProfile, PROFILE};
 use progress::{Direction, Work};
 pub(crate) use schedule::{before_open, changed, flush};
 use serde::{Deserialize, Serialize};
@@ -74,17 +74,18 @@ fn io(e: std::io::Error) -> Error {
 fn account(db: &Library) -> Result<Option<Account>> {
     Ok(db.db.try_with_connection(|c|{
         c.execute_batch("CREATE TABLE IF NOT EXISTS stanza_sync_account(id INTEGER PRIMARY KEY CHECK(id=1),config TEXT NOT NULL)")?;
-        rows(c,"SELECT config FROM stanza_sync_account",&[])?.first().map(|r|serde_json::from_str(r[0].as_text()?).map_err(|_|invalid())).transpose()
+        c.query_one::<(String,)>("SELECT config FROM stanza_sync_account",&[])?.map(|(config,)|serde_json::from_str(&config).map_err(|_|invalid())).transpose()
     })?)
 }
 fn path(db: &Library) -> Result<PathBuf> {
     Ok(db.db.try_with_connection(|c| {
-        let r = rows(
-            c,
-            "SELECT file FROM pragma_database_list WHERE name='main'",
-            &[],
-        )?;
-        Ok(PathBuf::from(r.first().ok_or_else(invalid)?[0].as_text()?))
+        let (file,) = c
+            .query_one::<(String,)>(
+                "SELECT file FROM pragma_database_list WHERE name='main'",
+                &[],
+            )?
+            .ok_or_else(invalid)?;
+        Ok(PathBuf::from(file))
     })?)
 }
 fn client(
@@ -320,7 +321,7 @@ async fn upload_book(r: &Replica, dav: &dyn Store, book: &str, root: &Path) -> R
                             EXISTS(SELECT 1 FROM stanza_sync_file_repairs f WHERE f.book=b.id) FROM books b
                      LEFT JOIN stanza_sync_values v ON v.book=b.id AND v.field='file'
                      LEFT JOIN book_metadata m ON m.book=b.id WHERE b.id=?";
-                Ok(rows(c, query, &[selected])?.into_iter().next())
+                c.query_one::<Vec<Value>>(query, &[selected])
             })
         })
         .await?;
@@ -477,23 +478,20 @@ impl DescriptionProgress {
         }
     }
 }
+/// A book whose description is due: its id, file field, title and local metadata.
+type Waiting = (String, String, String, Option<String>);
 async fn description_job(
-    job: Option<(usize, &[Value])>,
+    job: Option<(usize, &Waiting)>,
     r: &Replica,
     dav: &dyn Store,
     scratch: &Path,
     progress: &RefCell<DescriptionProgress>,
 ) -> Result<()> {
-    let Some((index, row)) = job else {
+    let Some((index, (book, expected, title, local))) = job else {
         return Ok(());
     };
-    let book = row[0].as_text()?.to_owned();
-    let expected = row[1].as_text()?.to_owned();
-    let title = row[2].as_text()?.to_owned();
-    let local = match &row[3] {
-        Value::Null => None,
-        value => Some(value.as_text()?.to_owned()),
-    };
+    let (book, expected, title, local) =
+        (book.clone(), expected.clone(), title.clone(), local.clone());
     {
         let mut state = progress.borrow_mut();
         state.active.insert(index, title);
@@ -517,7 +515,7 @@ async fn descriptions(r: &Replica, dav: &dyn Store, scratch: &Path) -> Result<()
                      WHERE v.field='file' AND d.hash IS NOT json_extract(v.body,'$.File.metadata.sha256')
                        AND NOT EXISTS(SELECT 1 FROM stanza_sync_uploads q WHERE q.book=v.book)
                      ORDER BY b.title,b.id";
-        db.try_with_connection(|c| rows(c, query, &[]))
+        db.try_with_connection(|c| c.query_as::<Waiting>(query, &[]))
     }).await?;
     let state = RefCell::new(DescriptionProgress {
         total: waiting.len(),
@@ -530,7 +528,7 @@ async fn descriptions(r: &Replica, dav: &dyn Store, scratch: &Path) -> Result<()
         let (first, second) = futures_lite::future::zip(
             description_job(Some((batch * 2, &pair[0])), r, dav, scratch, &state),
             description_job(
-                pair.get(1).map(|row| (batch * 2 + 1, row.as_slice())),
+                pair.get(1).map(|row| (batch * 2 + 1, row)),
                 r,
                 dav,
                 scratch,
@@ -582,13 +580,9 @@ async fn fetch_description(
                       WHERE v.book=? AND v.field='file' AND v.body=?
                         AND NOT EXISTS(SELECT 1 FROM stanza_sync_uploads q WHERE q.book=v.book)";
             let current = db.try_with_connection(|c| {
-                rows(
-                    c,
-                    lookup,
-                    &[Value::Text(book.clone()), Value::Text(expected)],
-                )
+                c.query_one::<(i64,)>(lookup, &[Value::Text(book.clone()), Value::Text(expected)])
             })?;
-            if current.is_empty() {
+            if current.is_none() {
                 return Ok(());
             }
             db.try_with_connection(|c| {
@@ -626,9 +620,10 @@ async fn materialize(
         let lookup =
             "SELECT body FROM stanza_sync_values JOIN books ON books.id=stanza_sync_values.book
                     WHERE book=? AND field='file'";
-        let values = rows(c, lookup, &[Value::Text(book.into())])?;
-        let value = values.first().ok_or_else(invalid)?[0].as_text()?;
-        match serde_json::from_str(value) {
+        let (value,) = c
+            .query_one::<(String,)>(lookup, &[Value::Text(book.into())])?
+            .ok_or_else(invalid)?;
+        match serde_json::from_str(&value) {
             Ok(Field::File { epub, .. }) => Ok(epub),
             _ => Err(invalid()),
         }
@@ -823,8 +818,7 @@ async fn pass() -> Attempt {
 /// Another device may have assigned the canonical filename while this copy was offline.
 async fn reconcile_names(db: &Library, root: &Path) -> Result<()> {
     let local = db.db.try_with_connection(|c| {
-        rows(
-            c,
+        c.query_as::<(String, String)>(
             "SELECT book,json_extract(body,'$.File.epub.file.name') AS name
          FROM stanza_sync_values JOIN books ON books.id=book
          WHERE field='file' AND name IS NOT NULL ORDER BY length(name) DESC",
@@ -833,13 +827,12 @@ async fn reconcile_names(db: &Library, root: &Path) -> Result<()> {
     })?;
     let root = root.to_owned();
     crate::covers::background(move || -> Result<()> {
-        for row in local {
-            let id = row[0].as_text()?;
-            let preferred = row[1].as_text()?;
-            let current = crate::shelf::path(&root, id).map_err(io)?;
-            if current.file_name().and_then(|n| n.to_str()) != Some(preferred) && current.is_file()
+        for (id, preferred) in local {
+            let current = crate::shelf::path(&root, &id).map_err(io)?;
+            if current.file_name().and_then(|n| n.to_str()) != Some(preferred.as_str())
+                && current.is_file()
             {
-                crate::shelf::adopt(&root, id, preferred).map_err(io)?;
+                crate::shelf::adopt(&root, &id, &preferred).map_err(io)?;
             }
         }
         Ok(())
@@ -852,7 +845,7 @@ async fn sync_library(db: Library, r: Replica, dav: WebDavStore) -> Result<()> {
     metadata(&r, &dav).await?;
     db.check_external()?;
     let ids = db.db.try_with_connection(|c| {
-        rows(c, "SELECT b.id,b.title FROM books b LEFT JOIN stanza_sync_uploads q ON q.book=b.id
+        c.query_as::<(String, String)>("SELECT b.id,b.title FROM books b LEFT JOIN stanza_sync_uploads q ON q.book=b.id
             LEFT JOIN stanza_sync_values v ON v.book=b.id AND v.field='file'
             LEFT JOIN stanza_sync_file_repairs f ON f.book=b.id
             WHERE q.book IS NOT NULL OR f.book IS NOT NULL OR (v.body IS NOT NULL AND json_type(v.body,'$.File.epub.file') IS NULL)
@@ -861,24 +854,17 @@ async fn sync_library(db: Library, r: Replica, dav: WebDavStore) -> Result<()> {
     let root = books_directory()?;
     let mut failure = None;
     let total = ids.len();
-    for (index, row) in ids.into_iter().enumerate() {
+    for (index, (book, title)) in ids.into_iter().enumerate() {
         progress::set(Work::Transfer {
             direction: Direction::Upload,
-            book: row[0].as_text()?.into(),
-            title: row[1].as_text()?.into(),
+            book: book.clone(),
+            title,
             index,
             total,
             bytes: 0,
             total_bytes: 0,
         });
-        if let Err(e) = during_transfer(
-            upload_book(&r, &dav, row[0].as_text()?, &root),
-            &r,
-            &dav,
-            &db,
-        )
-        .await
-        {
+        if let Err(e) = during_transfer(upload_book(&r, &dav, &book, &root), &r, &dav, &db).await {
             failure = Some(e)
         } else {
             metadata(&r, &dav).await?;

@@ -77,9 +77,11 @@ async fn two_devices(dav: &dyn Store) {
     a.check_external().unwrap();
     assert_eq!(a.metadata(id).unwrap().publisher, amended.publisher);
     assert!(
-        a.db.try_with_connection(|c| rows(c, "SELECT book FROM stanza_sync_uploads", &[]))
-            .unwrap()
-            .is_empty()
+        a.db.try_with_connection(
+            |c| c.query_one::<(String,)>("SELECT book FROM stanza_sync_uploads", &[])
+        )
+        .unwrap()
+        .is_none()
     );
     materialize(&b, dav, &space.id, id, &bf, false)
         .await
@@ -486,13 +488,12 @@ fn missing_remote_metadata_is_republished_from_an_identical_local_copy() {
         let details = db
             .db
             .try_with_connection(|c| {
-                Ok(rows(
-                    c,
+                Ok(c.query_as::<(String,)>(
                     "SELECT json FROM book_metadata WHERE book=?",
                     &[Value::Text(id.clone())],
-                )?[0][0]
-                    .as_text()?
-                    .to_owned())
+                )?[0]
+                    .0
+                    .clone())
             })
             .unwrap();
         let replica = open(&dbfile, &identity).await.unwrap();

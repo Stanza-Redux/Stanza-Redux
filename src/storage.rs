@@ -3,7 +3,9 @@
 use crate::{Saved, opds};
 use day::prelude::*;
 use day_persistence::prelude::*;
-use day_persistence::{CountQuery, DbError, DbErrorKind, Fetch, Query, QueryBuilder};
+use day_persistence::{
+    CountQuery, DbError, DbErrorKind, Fetch, Query, QueryBuilder, SqliteConnectionExt,
+};
 
 pub const SEARCH_INDEX_VERSION: u32 = 2;
 /// Searchable chapter text as (content id, text) pairs, built off the UI thread.
@@ -235,10 +237,11 @@ impl Library {
         // Existing libraries have no foreign key in metadata and keep recency separately.
         // Transform owned data before Day installs the new constraints and FTS shadows.
         let plan = day_persistence::MigrationPlan::new().custom(0, 1, |conn| {
-            let mut tables = Vec::new();
-            conn.query("SELECT name FROM sqlite_master WHERE type = 'table'", &[], &mut |row| {
-                if let Ok(name) = row.get(0).as_text() { tables.push(name.to_owned()); }
-            })?;
+            let tables: Vec<String> = conn
+                .query_as::<(String,)>("SELECT name FROM sqlite_master WHERE type = 'table'", &[])?
+                .into_iter()
+                .map(|(name,)| name)
+                .collect();
             if tables.iter().any(|t| t == "book_metadata") {
                 conn.execute_batch("CREATE TABLE book_metadata_v2(id TEXT NOT NULL PRIMARY KEY, book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED, json TEXT NOT NULL); INSERT INTO book_metadata_v2 SELECT id, id, json FROM book_metadata WHERE id IN (SELECT id FROM books); DROP TABLE book_metadata; ALTER TABLE book_metadata_v2 RENAME TO book_metadata;")?;
             }
@@ -254,9 +257,10 @@ impl Library {
         // Some version-one libraries added the relation as a nullable column. Rebuild
         // it explicitly before the model schema enforces its required foreign key.
         let plan = plan.custom(1, 2, |conn| {
-            let mut exists = false;
-            conn.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_metadata'", &[], &mut |_| exists = true)?;
-            if exists {
+            if conn
+                .query_one::<(i64,)>("SELECT 1 FROM sqlite_master WHERE type='table' AND name='book_metadata'", &[])?
+                .is_some()
+            {
                 conn.execute_batch("CREATE TABLE book_metadata_required(id TEXT NOT NULL PRIMARY KEY, book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED, json TEXT NOT NULL); INSERT INTO book_metadata_required SELECT id,coalesce(book,id),json FROM book_metadata; DROP TABLE book_metadata; ALTER TABLE book_metadata_required RENAME TO book_metadata;")?;
             }
             Ok(())

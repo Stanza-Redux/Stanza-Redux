@@ -27,13 +27,13 @@ fn published(
     c: &mut dyn day_persistence::SqliteConnection,
     book: &str,
 ) -> std::result::Result<Option<String>, DbError> {
-    rows(c, "SELECT v.body FROM stanza_sync_values v
+    Ok(c.query_one::<(String,)>("SELECT v.body FROM stanza_sync_values v
         JOIN books b ON b.id=v.book JOIN stanza_sync_remote_files f ON f.book=v.book AND f.body=v.body
         WHERE v.field='file' AND v.book=? AND json_type(v.body,'$.File.epub.file')='object'
         AND NOT EXISTS(SELECT 1 FROM stanza_sync_file_repairs r WHERE r.book=v.book)
         AND NOT EXISTS(SELECT 1 FROM stanza_sync_uploads q WHERE q.book=v.book)
         AND NOT EXISTS(SELECT 1 FROM stanza_sync_pending p WHERE p.book=v.book AND p.field='file')",
-        &[Value::Text(book.into())])?.first().map(|row| row[0].as_text().map(str::to_owned)).transpose()
+        &[Value::Text(book.into())])?.map(|(body,)| body))
 }
 pub(super) async fn available(book: &str) -> Result<bool> {
     let Some(account) = setting().get_untracked() else {
@@ -75,16 +75,14 @@ pub(super) async fn remove_from_replica(r: &Replica, book: String, server: bool)
 pub(super) async fn after_exchange(r: &Replica, dav: &dyn Store) -> Result<()> {
     let waiting = r.worker().write(|db| db.try_with_connection(|c| {
         // Edits can arrive after sync's final outbox read. Do not treat them as published.
-        if !rows(c, "SELECT 1 FROM _day_sync_transactions WHERE local=1 AND published=0 UNION ALL SELECT 1 FROM stanza_sync_pending LIMIT 1", &[])?.is_empty() {
+        if c.query_one::<(i64,)>("SELECT 1 FROM _day_sync_transactions WHERE local=1 AND published=0 UNION ALL SELECT 1 FROM stanza_sync_pending LIMIT 1", &[])?.is_some() {
             return Ok(Vec::new());
         }
         c.execute_batch("INSERT INTO stanza_sync_remote_files SELECT book,body FROM stanza_sync_values WHERE field='file' ON CONFLICT(book) DO UPDATE SET body=excluded.body WHERE stanza_sync_remote_files.body IS NOT excluded.body;
             DELETE FROM stanza_sync_deletions WHERE book IN (SELECT id FROM books);")?;
-        rows(c, "SELECT book,body FROM stanza_sync_deletions", &[])
+        c.query_as::<(String, String)>("SELECT book,body FROM stanza_sync_deletions", &[])
     })).await?;
-    for row in waiting {
-        let book = row[0].as_text()?.to_owned();
-        let body = row[1].as_text()?.to_owned();
+    for (book, body) in waiting {
         let gate = file_operation(r, &book);
         // during_transfer pauses an upload to exchange metadata. Waiting for that
         // upload here would deadlock; its next exchange will retry the deletion.
@@ -103,7 +101,7 @@ pub(super) async fn after_exchange(r: &Replica, dav: &dyn Store) -> Result<()> {
         let active_book = book.clone();
         let active_body = body.clone();
         let active = r.worker().write(move |db| db.try_with_connection(|c| {
-            let active = !rows(c, "SELECT 1 FROM stanza_sync_deletions WHERE book=? AND body=? AND NOT EXISTS(SELECT 1 FROM books WHERE id=?)", &[Value::Text(active_book.clone()), Value::Text(active_body), Value::Text(active_book.clone())])?.is_empty();
+            let active = c.query_one::<(i64,)>("SELECT 1 FROM stanza_sync_deletions WHERE book=? AND body=? AND NOT EXISTS(SELECT 1 FROM books WHERE id=?)", &[Value::Text(active_book.clone()), Value::Text(active_body), Value::Text(active_book.clone())])?.is_some();
             if active {
                 // Commit before any remote operation, including a GET that discovers
                 // an already-missing file. Re-import may cancel intent, not recovery.
@@ -121,7 +119,7 @@ pub(super) async fn after_exchange(r: &Replica, dav: &dyn Store) -> Result<()> {
                 let active_book = book.clone();
                 let active_body = body.clone();
                 let still_removed = r.worker().read(move |db| db.try_with_connection(|c| {
-                    Ok(!rows(c, "SELECT 1 FROM stanza_sync_deletions WHERE book=? AND body=? AND NOT EXISTS(SELECT 1 FROM books WHERE id=?)", &[Value::Text(active_book.clone()), Value::Text(active_body), Value::Text(active_book)])?.is_empty())
+                    Ok(c.query_one::<(i64,)>("SELECT 1 FROM stanza_sync_deletions WHERE book=? AND body=? AND NOT EXISTS(SELECT 1 FROM books WHERE id=?)", &[Value::Text(active_book.clone()), Value::Text(active_body), Value::Text(active_book)])?.is_some())
                 })).await?;
                 if !still_removed {
                     continue;
@@ -275,13 +273,11 @@ mod tests {
                     .is_none()
             );
             assert!(
-                a.db.try_with_connection(|c| rows(
-                    c,
-                    "SELECT book FROM stanza_sync_deletions",
-                    &[]
-                ))
+                a.db.try_with_connection(
+                    |c| c.query_one::<(String,)>("SELECT book FROM stanza_sync_deletions", &[])
+                )
                 .unwrap()
-                .is_empty()
+                .is_none()
             );
             metadata(&ar, &store).await.unwrap();
             ar.close().await.unwrap();
@@ -419,7 +415,7 @@ mod races {
             .unwrap()
             .unwrap();
         assert_eq!(remote.as_slice(), bytes);
-        assert!(db.db.try_with_connection(|c| rows(c, "SELECT book FROM stanza_sync_file_repairs UNION ALL SELECT book FROM stanza_sync_uploads", &[])).unwrap().is_empty());
+        assert!(db.db.try_with_connection(|c| c.query_one::<(String,)>("SELECT book FROM stanza_sync_file_repairs UNION ALL SELECT book FROM stanza_sync_uploads", &[])).unwrap().is_none());
         // A fresh peer must be able to download the re-published edition.
         let peer_path = dir.join("peer.db");
         let peer = Library::with_driver(Sqlite::at(&peer_path)).unwrap();
