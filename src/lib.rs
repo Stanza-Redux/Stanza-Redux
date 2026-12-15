@@ -812,7 +812,7 @@ async fn fetch_bytes(url: &str, limit: usize) -> Result<(Vec<u8>, String), AppEr
     )
     .await?;
     let final_url = response.url().to_owned();
-    Ok((read_body(response, limit, |_, _, _| {}).await?, final_url))
+    Ok((read_body(response, limit, |_, _| Ok(())).await?, final_url))
 }
 async fn http_get(
     client: &day_part_http::Client,
@@ -835,7 +835,7 @@ async fn http_get(
 async fn read_body(
     r: day_part_http::Streaming,
     limit: usize,
-    mut received: impl FnMut(&[u8], u64, Option<u64>),
+    mut received: impl FnMut(&[u8], Option<u64>) -> Result<(), AppError>,
 ) -> Result<Vec<u8>, AppError> {
     if r.expected_length().is_some_and(|n| n > limit as u64) {
         return Err(AppError::new(res::str::download_limit));
@@ -848,8 +848,8 @@ async fn read_body(
         if bytes.len() + chunk.len() > limit {
             return Err(AppError::new(res::str::download_limit));
         }
-        received(&chunk, (bytes.len() + chunk.len()) as u64, total);
         bytes.extend(chunk);
+        received(&bytes, total)?;
     }
     Ok(bytes)
 }

@@ -56,26 +56,62 @@ async fn fetch_epub(
             .next()
             .unwrap_or_default()
             .trim();
-        if !mime.eq_ignore_ascii_case("text/html")
-            && !mime.eq_ignore_ascii_case("application/xhtml+xml")
-        {
-            let mut hash = Sha256::new();
-            let bytes = read_body(response, 64 * 1024 * 1024, |chunk, received, total| {
-                hash.update(chunk);
-                progress(received, total);
-            })
-            .await?;
+        let mut html = mime.eq_ignore_ascii_case("text/html")
+            || mime.eq_ignore_ascii_case("application/xhtml+xml");
+        let base = response.url().to_owned();
+        let limit = if html { PAGE_LIMIT } else { 64 * 1024 * 1024 };
+        let mut hash = Sha256::new();
+        let mut hashed = 0;
+        let bytes = read_body(response, limit, |bytes, total| {
+            if !html && hashed == 0 {
+                // The Harmony HTTP bridge can finish a short response before its headers arrive.
+                let Some(markup) = markup_prefix(bytes) else {
+                    return Ok(());
+                };
+                html = markup;
+            }
+            if html {
+                if bytes.len() > PAGE_LIMIT || total.is_some_and(|n| n > PAGE_LIMIT as u64) {
+                    return Err(AppError::new(res::str::download_limit));
+                }
+            } else {
+                hash.update(&bytes[hashed..]);
+                hashed = bytes.len();
+                progress(hashed as u64, total);
+            }
+            Ok(())
+        })
+        .await?;
+        if !html {
+            hash.update(&bytes[hashed..]);
             return Ok((bytes, hex::encode(hash.finalize())));
         }
-        let base = response.url().to_owned();
         if visited.len() == 3 || visited.contains(&base) {
             return Err(AppError::new(res::str::download_web_page));
         }
-        let page = read_body(response, 512 * 1024, |_, _, _| {}).await?;
-        url = download_destination(&page, &base)
+        url = download_destination(&bytes, &base)
             .ok_or_else(|| AppError::new(res::str::download_web_page))?;
         visited.push(base);
     }
+}
+
+const PAGE_LIMIT: usize = 512 * 1024;
+
+/// Wait for a possible UTF-8 BOM and leading whitespace without scanning the whole download.
+fn markup_prefix(bytes: &[u8]) -> Option<bool> {
+    const BOM: &[u8] = b"\xef\xbb\xbf";
+    const PROBE: usize = 512;
+    let prefix = &bytes[..bytes.len().min(PROBE)];
+    if prefix.len() < BOM.len() && BOM.starts_with(prefix) {
+        return None;
+    }
+    let text = prefix
+        .strip_prefix(BOM)
+        .unwrap_or(prefix)
+        .trim_ascii_start();
+    text.first()
+        .map(|first| *first == b'<')
+        .or_else(|| (prefix.len() == PROBE).then_some(false))
 }
 
 fn download_destination(page: &[u8], document_url: &str) -> Option<String> {
@@ -362,10 +398,25 @@ mod tests {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let serve = std::thread::spawn(move || {
-            for redirect in [true, false] {
+            for (path, target, header) in [
+                (
+                    "/start",
+                    Some("untyped"),
+                    "Content-Type: application/xhtml+xml\r\n",
+                ),
+                ("/untyped", Some("mislabeled"), ""),
+                (
+                    "/mislabeled",
+                    Some("book"),
+                    "Content-Type: application/epub+zip\r\n",
+                ),
+                ("/book", None, "Content-Type: application/epub+zip\r\n"),
+            ] {
                 let (mut stream, _) = listener.accept().unwrap();
                 let mut request = std::io::BufReader::new(stream.try_clone().unwrap());
                 let mut line = String::new();
+                request.read_line(&mut line).unwrap();
+                assert_eq!(line, format!("GET {path} HTTP/1.1\r\n"));
                 loop {
                     line.clear();
                     assert!(request.read_line(&mut line).unwrap() > 0);
@@ -373,12 +424,22 @@ mod tests {
                         break;
                     }
                 }
-                if redirect {
-                    let page = b"<head><meta http-equiv='refresh' content='0;url=/book'></head>";
-                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",page.len()).unwrap();
-                    stream.write_all(page).unwrap();
+                write!(stream, "HTTP/1.1 200 OK\r\n{header}").unwrap();
+                if let Some(target) = target {
+                    let page = format!(
+                        "<html><head><meta http-equiv='refresh' content='0;url={target}'></head></html>"
+                    );
+                    write!(
+                        stream,
+                        "Content-Length: {}\r\nConnection: close\r\n\r\n",
+                        page.len()
+                    )
+                    .unwrap();
+                    stream.write_all(page.as_bytes()).unwrap();
                 } else {
-                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/epub+zip\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").unwrap();
+                    stream
+                        .write_all(b"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n")
+                        .unwrap();
                     for chunk in fixture.chunks(97) {
                         write!(stream, "{:x}\r\n", chunk.len()).unwrap();
                         stream.write_all(chunk).unwrap();
@@ -391,16 +452,28 @@ mod tests {
         let mut received = 0;
         let (bytes, id) = futures_lite::future::block_on(super::fetch_epub(
             &format!("http://{address}/start"),
-            |count, _| {
+            |count, total| {
+                // Only the EPUB is chunked. The landing pages must never count toward progress.
+                assert_eq!(total, None);
                 assert!(count >= received);
                 received = count;
             },
         ))
         .unwrap();
-        serve.join().unwrap();
         assert_eq!(bytes, expected);
+        serve.join().unwrap();
         assert_eq!(received, bytes.len() as u64);
         assert_eq!(crate::epub::parse(&expected).unwrap().id, id);
+    }
+
+    #[test]
+    fn classifies_split_markup_prefixes_before_reporting_book_bytes() {
+        for prefix in [b"".as_slice(), b"\xef", b"\xef\xbb", b"\xef\xbb\xbf \r\n"] {
+            assert_eq!(super::markup_prefix(prefix), None);
+        }
+        assert_eq!(super::markup_prefix(b"\xef\xbb\xbf \r\n<"), Some(true));
+        assert_eq!(super::markup_prefix(b"P"), Some(false));
+        assert_eq!(super::markup_prefix(&[b' '; 512]), Some(false));
     }
 
     #[test]
