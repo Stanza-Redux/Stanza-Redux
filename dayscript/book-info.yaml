@@ -32,7 +32,7 @@ flow:
   - navigate: { route: library }
   - select: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
-  - input: { id: library_search, text: Alice }
+  - toolbar: { item: day::search, text: Alice }
   - select: { id: library_list, index: 0 }
   - wait_for: { id: book_metadata }
   - screenshot: { name: local-book-overview }

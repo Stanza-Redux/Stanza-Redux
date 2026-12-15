@@ -8,6 +8,9 @@ use std::{
 };
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Chapter {
+    /// Uncompressed spine document size from the ZIP directory; TOC links have no weight.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bytes: Option<u64>,
     pub path: String,
     pub title: String,
 }
@@ -20,6 +23,10 @@ pub struct Book {
     pub language: String,
     #[serde(skip_serializing)]
     pub metadata: crate::metadata::Metadata,
+    /// Embedded identifiers before any catalog or sync metadata supplements them.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    pub(crate) embedded_identifiers: Vec<String>,
     pub rtl: bool,
     pub cover: Option<String>,
     pub chapters: Vec<Chapter>,
@@ -79,9 +86,7 @@ pub async fn open_saved(id: &str) -> Result<Book, AppError> {
             if crate::shelf::digest(&mut file).map_err(io)? != id {
                 return Err(AppError::new(res::str::epub_invalid));
             }
-            file.rewind().map_err(io)?;
-            let len = file.metadata().map_err(io)?.len();
-            let book = parse_source(Source::File(file), id.clone(), len)?;
+            let book = parse_verified_file(file, id.clone())?;
             if path == root.join(format!("{id}.epub")) {
                 crate::shelf::adopt(&root, &id, &crate::shelf::name(&book.title, &id))
                     .map_err(io)?;
@@ -103,6 +108,13 @@ pub async fn open_saved(id: &str) -> Result<Book, AppError> {
             len,
         )
     }
+}
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn parse_verified_file(mut file: std::fs::File, id: String) -> Result<Book, AppError> {
+    let io = |e: std::io::Error| AppError::from(e.to_string());
+    file.rewind().map_err(io)?;
+    let len = file.metadata().map_err(io)?.len();
+    parse_source(Source::File(file), id, len)
 }
 pub const RESOURCE_LIMIT: u64 = 32 * 1024 * 1024;
 fn read_entry<R: Read + std::io::Seek>(
@@ -175,9 +187,13 @@ pub fn resolve(base: &str, relative: &str) -> Option<String> {
     )
 }
 pub fn parse(bytes: &[u8]) -> Result<Book, AppError> {
+    parse_hashed(bytes, crate::sha256_hex(bytes))
+}
+/// Parse bytes whose content ID was calculated during ingestion.
+pub(crate) fn parse_hashed(bytes: &[u8], id: String) -> Result<Book, AppError> {
     parse_source(
         Source::Memory(Cursor::new(Arc::from(bytes))),
-        crate::sha256_hex(bytes),
+        id,
         bytes.len() as u64,
     )
 }
@@ -187,7 +203,7 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
     if z.len() > 10000 {
         return Err(AppError::new(res::str::epub_resources_limit));
     }
-    let mut names = std::collections::BTreeSet::new();
+    let mut entry_sizes = BTreeMap::new();
     let mut total = 0u64;
     for i in 0..z.len() {
         let f = z
@@ -199,7 +215,10 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
         let name = f
             .name()
             .map_err(|e| AppError::detail(res::str::epub_invalid, e))?;
-        if f.enclosed_name().is_none() || name.contains('\\') || !names.insert(name.into_owned()) {
+        if f.enclosed_name().is_none()
+            || name.contains('\\')
+            || entry_sizes.insert(name.into_owned(), f.size()).is_some()
+        {
             return Err(AppError::new(res::str::epub_unsafe_path));
         }
         total = total
@@ -242,7 +261,7 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
         .and_then(|n| n.text())
         .unwrap_or_default()
         .to_owned();
-    let encryption = if names.contains("META-INF/encryption.xml") {
+    let encryption = if entry_sizes.contains_key("META-INF/encryption.xml") {
         Some(xml("META-INF/encryption.xml")?)
     } else {
         None
@@ -300,7 +319,11 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
                     .filter(|n| n.is_text())
                     .filter_map(|n| n.text())
                     .collect::<String>();
-                toc.push(Chapter { path: p, title })
+                toc.push(Chapter {
+                    path: p,
+                    title,
+                    bytes: None,
+                })
             }
         }
     }
@@ -325,7 +348,11 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
                 .and_then(|n| n.attribute("src"))
                 .and_then(|h| resolve(&path, h))
             {
-                toc.push(Chapter { path: p, title })
+                toc.push(Chapter {
+                    path: p,
+                    title,
+                    bytes: None,
+                })
             }
         }
     }
@@ -334,15 +361,16 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
         n.is_element() && n.tag_name().name() == "itemref" && n.attribute("linear") != Some("no")
     }) {
         if let Some(p) = n.attribute("idref").and_then(|id| manifest.get(id)) {
-            if !names.contains(p) {
-                return Err(AppError::detail(res::str::epub_chapter_missing, p));
-            }
+            let bytes = *entry_sizes
+                .get(p)
+                .ok_or_else(|| AppError::detail(res::str::epub_chapter_missing, p))?;
             let title = toc
                 .iter()
                 .find(|c| c.path.split('#').next() == Some(p.as_str()))
                 .map(|c| c.title.clone())
                 .unwrap_or_else(|| format!("{}", chapters.len() + 1));
             chapters.push(Chapter {
+                bytes: Some(bytes),
                 path: p.clone(),
                 title,
             })
@@ -359,7 +387,7 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
         .map(|xml| font_keys(xml, &identifier))
         .transpose()?
         .unwrap_or_default();
-    if fonts.keys().any(|path| !names.contains(path)) {
+    if fonts.keys().any(|path| !entry_sizes.contains_key(path)) {
         return Err(AppError::new(res::str::epub_font_invalid));
     }
     let all_meta = |name: &str| {
@@ -396,6 +424,8 @@ fn parse_source(source: Source, id: String, compressed_len: u64) -> Result<Book,
     });
     Ok(Book {
         id,
+        #[cfg(not(target_arch = "wasm32"))]
+        embedded_identifiers: metadata.identifiers.clone(),
         metadata,
         title: meta("title"),
         author: all_meta("creator").join(", "),
@@ -547,6 +577,10 @@ mod tests {
     fn opening_keeps_resources_lazy_and_serialization_contains_only_the_manifest() {
         let b = fixture("<html><body>Chapter fixture</body></html>");
         assert!(b.source.cache.lock().unwrap().is_none());
+        assert_eq!(
+            b.chapters[0].bytes,
+            Some(u64::try_from("<html><body>Chapter fixture</body></html>".len()).unwrap())
+        );
         let json = serde_json::to_value(&b).unwrap();
         assert!(json.get("assets").is_none());
         assert!(json.get("resources").is_none());

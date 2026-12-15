@@ -145,7 +145,7 @@ flow:
     id: reader_columns
 - select:
     id: reader_columns
-    index: 1
+    index: 2
 - tap:
     id: reader_settings_done
 - wait_for:
@@ -318,7 +318,7 @@ flow:
     id: reader_columns
 - select:
     id: reader_columns
-    index: 1
+    index: 2
 - tap:
     id: reader_settings_done
 - wait_for:
@@ -439,7 +439,7 @@ flow:
     id: reader_columns
 - select:
     id: reader_columns
-    index: 1
+    index: 2
 - tap:
     id: reader_settings_done
 - wait_for:
@@ -519,8 +519,8 @@ flow:
 - wait_for:
     id: library_list
     timeout_secs: 30
-- input:
-    id: library_search
+- toolbar:
+    item: day::search
     text: ''
 - select:
     id: library_list

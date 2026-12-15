@@ -4,7 +4,7 @@ flow:
   - wait_for: { id: library_folders }
   - select: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
-  - input: { id: library_search, text: Alice }
+  - toolbar: { item: day::search, text: Alice }
   - assert_missing: { id: library_empty }
   - select: { id: library_list, index: 0 }
   - tap: { id: open_local_book }

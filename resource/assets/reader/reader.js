@@ -4,10 +4,13 @@
 // The font setting's stacks, by `prefs.font`: three system stacks, then the bundled faces in
 // fonts/ (see fonts/README.md). The chapter document lives under book/, so each face's URL is
 // resolved against this page, and the private family names never match an installed font.
-const FONTS=['Georgia,serif','system-ui,sans-serif','ui-monospace,monospace',"'Stanza Montserrat',system-ui,sans-serif","'Stanza Noto Sans',system-ui,sans-serif","'Stanza Noto Serif',Georgia,serif"];
-const FONT_FACES=[['Stanza Montserrat','Montserrat-Regular.ttf','400'],['Stanza Noto Sans','NotoSans.ttf','100 900'],['Stanza Noto Serif','NotoSerif.ttf','100 900']].map(([family,file,weight])=>`@font-face{font-family:'${family}';src:url('${new URL('fonts/'+file,document.baseURI).href}') format('truetype');font-weight:${weight};font-style:normal;font-display:block}`).join('');
+const FONTS=['Georgia,serif','system-ui,sans-serif','ui-monospace,monospace',"'Stanza Montserrat',system-ui,sans-serif","'Stanza Noto Sans',system-ui,sans-serif","'Stanza Noto Serif',Georgia,serif","'Stanza Literata',Georgia,serif","'Stanza Atkinson',system-ui,sans-serif"];
+const FONT_FACES=[['Stanza Montserrat','Montserrat-Regular.ttf','400'],['Stanza Noto Sans','NotoSans.ttf','100 900'],['Stanza Noto Serif','NotoSerif.ttf','100 900'],
+ ['Stanza Literata','Literata.ttf','200 900'],['Stanza Literata','Literata-Italic.ttf','200 900','italic'],
+ ['Stanza Atkinson','AtkinsonHyperlegibleNext.ttf','200 800'],['Stanza Atkinson','AtkinsonHyperlegibleNext-Italic.ttf','200 800','italic']
+].map(([family,file,weight,style='normal'])=>`@font-face{font-family:'${family}';src:url('${new URL('fonts/'+file,document.baseURI).href}') format('truetype');font-weight:${weight};font-style:${style};font-display:block}`).join('');
 let frame=document.getElementById('book');let book=null,prefs={},chapter=0,page=0,pages=1,ready=false,serial=0,loaded=null,requestedProgress=0,policyRevision=0;
-let measuredChrome='';
+let measuredChrome='', measuredInsets='';
 // The screen's safe areas (notch, home indicator), which no margin setting puts text under.
 let safeProbe=null;
 function safeArea(){if(!safeProbe){safeProbe=document.createElement('div');safeProbe.setAttribute('aria-hidden','true');safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';document.body.append(safeProbe)}const s=getComputedStyle(safeProbe);return [parseFloat(s.paddingTop)||0,parseFloat(s.paddingBottom)||0]}
@@ -26,7 +29,22 @@ function reserveLastSpread(doc,width,count,rtl){
  end.style.cssText=`position:absolute!important;left:${rtl?width-count*width:count*width-1}px!important;top:0!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;border:0!important;pointer-events:none!important;`;
  doc.stanzaEnd=end;doc.documentElement.append(end);
 }
-function report(){positionChrome();event('position',{chapter,page,pages,title:book.chapters[chapter].title,progress:pages>1?page/(pages-1):0})}
+let readingProgress=null, settingsVisible=false;
+const guide=createLineGuide({
+ reader:()=>({frame,ready,enabled:!!prefs.line_guide,rtl:!!book?.rtl}),
+ revealSpread(x) {
+  const width=frame.clientWidth, physical=x+frame.contentWindow.scrollX;
+  const target=Math.max(0,Math.min(pages-1,Math.floor((book.rtl?width-physical:physical)/width)));
+  if(target===page)return false;
+  scrollPage(target,true,true);return true;
+ }
+});
+function readingClock(){
+ if(ready && !document.hidden && !settingsVisible && document.getElementById('contents-panel').hidden)readingProgress?.start();
+ else readingProgress?.pause();
+}
+document.addEventListener('visibilitychange',readingClock);
+function report(){positionChrome();guide.refresh();readingClock();event('position',{chapter,page,pages,title:book.chapters[chapter].title,progress:pages>1?page/(pages-1):0})}
 // '#rrggbb' as the 'r,g,b' list an rgba() over a custom property takes.
 function channels(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',')}
 function settings(){if(prefs.theme===3){const hex=n=>'#'+((n>>>0)&0xffffff).toString(16).padStart(6,'0');return{bg:hex(prefs.paper??0xf4ead6),fg:hex(prefs.ink??0x30343b)}}const dark=prefs.theme===2,sepia=prefs.theme===1;return {bg:dark?'#202326':sepia?'#f1e6cf':'#fafafa',fg:dark?'#e6e3dd':sepia?'#493f30':'#25272b'}}
@@ -37,6 +55,14 @@ function settings(){if(prefs.theme===3){const hex=n=>'#'+((n>>>0)&0xffffff).toSt
 function releaseChapterFocus(el){
  if(document.hasFocus()&&document.activeElement===el)document.body.focus({preventScroll:true});
 }
+// Use the full reading viewport in CSS pixels so rotation, unfolding and window
+// resizing follow the same rule. A spread needs room across both axes; a tall
+// portrait tablet stays single, while a nearly square unfolded screen can spread.
+function columnCount(mode, width, height) {
+ if (mode === 1 || width < 640) return 1;
+ if (mode === 2) return 2;
+ return height >= 480 && width / height >= 0.8 ? 2 : 1;
+}
 // The reading preferences as the chapter's own styles: written when a chapter loads, and again
 // in place when they change, so a change shows on the page without reloading the chapter.
 function applyPrefs(doc){
@@ -44,7 +70,7 @@ function applyPrefs(doc){
  // The channels too: the chrome's tints are rgba() over them, which every WebKit draws, where
  // color-mix() left the toolbar and footer with no background before Safari 16.2.
  root.setProperty('--paper-rgb',channels(colors.bg));root.setProperty('--ink-rgb',channels(colors.fg));document.body.style.background=colors.bg;
- const cols=prefs.columns===2&&frame.clientWidth>=640?2:1,gap=Math.max(12,prefs.margin||24),font=FONTS[prefs.font||0]||FONTS[0];
+ const cols=columnCount(prefs.columns,frame.clientWidth,frame.clientHeight),gap=Math.max(12,prefs.margin||24),font=FONTS[prefs.font||0]||FONTS[0];
  // An explicit column width: iOS 18's WebKit lays out no columns at all for a column-count of 1
  // with an auto width, so a chapter ran down past the page instead of across pages.
  const colWidth=Math.max(1,Math.floor((frame.clientWidth-gap*2-(cols-1)*gap*2)/cols));
@@ -55,6 +81,7 @@ function applyPrefs(doc){
  // the middle half; the bars cover what they overlap until hidden), never less than the safe areas.
  measuredChrome=chromeSize().join(',');
  const [safeTop,safeBottom]=safeArea(),vertical=Math.min(0.25,Math.max(0,prefs.vertical_margin??0.15)),margin=vertical*frame.clientHeight;
+ measuredInsets=[safeTop,safeBottom].join(',');
  const topInset=Math.round(Math.max(safeTop,margin)),bottomInset=Math.round(Math.max(safeBottom,margin));
  doc.documentElement.style.cssText=`--USER__fontSize:${prefs.size||20}px;--USER__fontFamily:${font};--USER__fontOverride:readium-font-on;--USER__advancedSettings:readium-advanced-on;--USER__lineHeight:${prefs.line||1.6};--USER__colCount:${cols};--USER__textAlign:${prefs.justified?"justify":"start"};--USER__bodyHyphens:${prefs.hyphenation===false?"none":"auto"};--USER__backgroundColor:${colors.bg};--USER__textColor:${colors.fg};`;
  // `overflow-wrap:anywhere`: a run with no break in it (Alice's asterisms are stars joined by
@@ -79,12 +106,13 @@ function settled(d,f){
 // none to restyle (no book, or a chapter still loading), so the caller loads it afresh.
 function restyle(){
  const d=frame.contentDocument;if(!book||!loaded||d!==loaded)return false;
+ guide.suspend();readingProgress?.pause();
  const progress=pages>1?page/(pages-1):0;cancelMotion();ready=false;const n=++serial;
  frame.style.height=Math.max(1,innerHeight)+'px';frame.style.width=Math.max(1,innerWidth)+'px';document.body.style.height=Math.max(1,innerHeight)+'px';
  applyPrefs(d);settled(d,()=>paginate(n,progress));return true;
 }
 async function show(index,progress=0,fragment='',direction=0){
- if(!book)return;requestedProgress=progress;releaseChapterFocus(frame);cancelMotion();ready=false;loaded=null;document.getElementById('bookmark').disabled=true;document.getElementById('chapter-progress').disabled=true;
+ if(!book)return;guide.suspend(true,direction<0);readingProgress?.pause();requestedProgress=progress;releaseChapterFocus(frame);cancelMotion();ready=false;loaded=null;document.getElementById('bookmark').disabled=true;document.getElementById('chapter-progress').disabled=true;
  let outgoing=null;
  if(direction){outgoing=frame;outgoing.id='book-outgoing';outgoing.style.pointerEvents='none';frame=outgoing.cloneNode(false);frame.removeAttribute('src');frame.id='book';frame.style.pointerEvents='';frame.hidden=true;outgoing.after(frame)}else releaseResources(frame)
  // Some Android WebViews retain a zero initial vh while their native view grows.
@@ -100,7 +128,7 @@ async function show(index,progress=0,fragment='',direction=0){
  const add=(content,first=false)=>{const el=doc.createElement('style');el.textContent=content;first?head.prepend(el):head.append(el)};
  add(FONT_FACES,true); add(window.stanzaCSS.before,true); if(!doc.querySelector('link[rel=stylesheet]'))add(window.stanzaCSS.default); add(window.stanzaCSS.after);
  applyPrefs(doc);loaded=doc;
- gestures(doc,entry);
+ gestures(doc,entry);guide.track(doc);
  settled(doc,()=>paginate(n,progress,fragment,outgoing,direction));
  }catch(error){if(n===serial)event('error',{path:entry.path,message:error.message||''});}
  };frame.hidden=false;document.getElementById('hint').hidden=true;frame.src=target;
@@ -115,6 +143,7 @@ function chrome(visible){
  controls=visible;document.body.classList.toggle('controls-hidden',!visible);
  for(const id of ['toolbar','footer']){const el=document.getElementById(id);el.inert=!visible;el.setAttribute('aria-hidden',String(!visible))}
  document.getElementById('gesture-hint').hidden=true;
+ if(ready)guide.refresh();
 }
 function readerLabels(value={}){
  labels=value;
@@ -122,7 +151,7 @@ function readerLabels(value={}){
  document.documentElement.dir=/^(ar|fa|he|ur)(-|$)/i.test(labels.locale||'')?'rtl':'ltr';
  document.getElementById("hint").textContent=labels.appTitle||"";
  document.getElementById("appearance").textContent=labels.appearanceGlyph||"";
- for(const [id,key] of [['close-reader','close'],['contents','contents'],['appearance','appearance'],['previous-page','previous'],['next-page','next']]){
+ for(const [id,key] of [['line-guide','lineGuide'],['close-reader','close'],['contents','contents'],['appearance','appearance'],['previous-page','previous'],['next-page','next']]){
   const el=document.getElementById(id);el.setAttribute('aria-label',labels[key]);el.title=labels[key];
  }
  document.getElementById('close-label').textContent=labels.close;
@@ -181,12 +210,22 @@ function contentsMode(mode){
  document.getElementById('bookmarks-list').hidden=contents;filterContents();renderBookmarks();
 }
 function closeContents(reading=false){
- document.getElementById('contents-panel').hidden=true;frame.inert=false;
+ document.getElementById('contents-panel').hidden=true;frame.inert=false;guide.refresh();readingClock();
  for(const id of ['toolbar','footer'])document.getElementById(id).inert=!controls;
  (reading?document.body:document.getElementById('contents')).focus({preventScroll:true});
 }
 function positionChrome(){
  bookmarkChrome();
+ if(readingProgress){
+  const {fraction,minutes}=readingProgress.estimate(chapter,page,pages);
+  const displayed=fraction===1?1:Math.min(.99,fraction);
+  document.getElementById('book-percent').textContent=(labels.bookPercent||'').replace('{percent}',percent(displayed));
+  const number=new Intl.NumberFormat(labels.locale);
+  let eta=labels.estimating;
+  if(minutes!==null)eta=minutes<60?(labels.minutesLeft||'').replace('{minutes}',number.format(minutes)):
+   (labels.hoursLeft||'').replace('{hours}',number.format(Math.floor(minutes/60))).replace('{minutes}',number.format(minutes%60));
+  document.getElementById('time-left').textContent=eta||'';
+ }
  const slider=document.getElementById('chapter-progress'),value=pages>1?page/(pages-1):0;
  slider.disabled=!ready||pages<=1;slider.value=Math.round(value*1000);slider.setAttribute('aria-valuetext',chapterPercent(value));
  document.getElementById('chapter-percent').textContent=percent(value);
@@ -209,10 +248,10 @@ function slideChapters(old,direction,done){
  let finished=false;const finish=()=>{if(finished||token!==motionToken)return;finished=true;clearTimeout(motionTimer);releaseChapterFocus(old);releaseResources(old);old.remove();incoming.cancel();outgoing.cancel();animating=false;ready=true;done()};
  incoming.finished.then(finish,()=>{});motionTimer=setTimeout(finish,duration+180);
 }
-function scrollPage(target,commit){
- cancelMotion();const token=motionToken,w=frame.contentWindow,start=w.scrollX,end=(book.rtl?-1:1)*target*frame.clientWidth;
+function scrollPage(target,commit,keepGuide=false){
+ guide.suspend(target!==page&&!keepGuide,target<page);readingProgress?.pause();cancelMotion();const token=motionToken,w=frame.contentWindow,start=w.scrollX,end=(book.rtl?-1:1)*target*frame.clientWidth;
  const duration=reduceMotion()?0:240,began=performance.now();animating=true;ready=false;
- let finished=false;const finish=()=>{if(finished||token!==motionToken)return;finished=true;cancelAnimationFrame(motionFrame);clearTimeout(motionTimer);w.scrollTo({left:end,behavior:'instant'});page=target;animating=false;ready=true;if(commit)report()};
+ let finished=false;const finish=()=>{if(finished||token!==motionToken)return;finished=true;cancelAnimationFrame(motionFrame);clearTimeout(motionTimer);w.scrollTo({left:end,behavior:'instant'});page=target;animating=false;ready=true;if(commit)report();else{guide.refresh();readingClock()}};
  if(!duration||Math.abs(start-end)<1){finish();return}
  const step=now=>{if(token!==motionToken)return;const t=Math.min(1,(now-began)/duration),e=1-Math.pow(1-t,3);w.scrollTo({left:start+(end-start)*e,behavior:'instant'});if(t<1)motionFrame=requestAnimationFrame(step);else finish()};
  motionFrame=requestAnimationFrame(step);motionTimer=setTimeout(finish,duration+180);
@@ -220,6 +259,7 @@ function scrollPage(target,commit){
 function turn(delta){
  if(!book||!ready||animating)return false;
  const next=page+delta;
+ if(delta===1&&(next<pages||chapter+1<book.chapters.length))readingProgress?.advance(chapter,pages);
  if(next<0){if(chapter>0)show(chapter-1,1,'',-1);else scrollPage(page,false)}
  else if(next>=pages){if(chapter+1<book.chapters.length)show(chapter+1,0,'',1);else scrollPage(page,false)}
  else scrollPage(next,true);
@@ -260,7 +300,7 @@ function gestures(d,entry){
   const dx=e.clientX-pointer.x,dy=e.clientY-pointer.y;
   if(!pointer.drag&&Math.abs(dy)>Math.abs(dx)&&Math.abs(dy)>12){pointer=null;return}
   if(!pointer.drag&&Math.abs(dx)>10&&Math.abs(dx)>Math.abs(dy)&&!selected()){
-   pointer.drag=true;try{d.documentElement.setPointerCapture(e.pointerId)}catch{}
+   pointer.drag=true;guide.suspend();try{d.documentElement.setPointerCapture(e.pointerId)}catch{}
   }
   if(pointer.drag){e.preventDefault();const logical=-dx*(book.rtl?-1:1),target=pointer.scroll-dx;
    if((logical>0&&page===pages-1)||(logical<0&&page===0)){frame.style.transform=`translateX(${dx*.3}px)`}
@@ -303,10 +343,10 @@ function gestures(d,entry){
 }
 document.addEventListener('keydown',key);
 document.getElementById('close-reader').onclick=()=>{++serial;releaseResources(frame);cancelMotion();event('close')};
-window.addEventListener('pagehide',()=>{++serial;releaseResources(frame);cancelMotion()});
+window.addEventListener('pagehide',()=>{guide.suspend(true);readingProgress?.pause();++serial;releaseResources(frame);cancelMotion()});
 document.getElementById('appearance').onclick=()=>event('settings');
 document.getElementById('contents').onclick=()=>{
- document.getElementById('contents-panel').hidden=false;frame.inert=true;
+ document.getElementById('contents-panel').hidden=false;frame.inert=true;guide.suspend();readingClock();
  for(const id of ['toolbar','footer'])document.getElementById(id).inert=true;
  contentsMode(panelMode);document.getElementById('contents-done').focus();
 };
@@ -320,7 +360,7 @@ document.getElementById('chapter-progress').onchange=e=>{if(!ready||animating)re
 document.getElementById('return-position').onclick=()=>{if(!previousPosition||!ready||animating)return;const target=previousPosition;previousPosition=null;document.getElementById('return-position').hidden=true;document.body.focus({preventScroll:true});show(target.chapter,target.progress)};
 document.getElementById('previous-page').onclick=()=>turn(-1);
 document.getElementById('next-page').onclick=()=>turn(1);
-window.stanza={load(data,options,position,translations,savedBookmarks=[]){++serial;cancelMotion();releaseResources(frame);readerLabels(translations);chrome(true);book=data;bookmarks=savedBookmarks;previousPosition=null;document.getElementById("return-position").hidden=true;renderBookmarks();prefs=options;renderContents();show(position?.chapter||0,position?.progress||0);return true},refreshContent(){++policyRevision;show(chapter,ready?(pages>1?page/(pages-1):0):requestedProgress);return true},goToChapter(index){show(index)},next(){return turn(1)},previous(){return turn(-1)},configure(options){prefs=options;if(!restyle())show(chapter,pages>1?page/(pages-1):0)},bookmarks(rows){bookmarks=rows;renderBookmarks()},jump(index){if(!ready||animating)return;const c=book.toc[index], [file,frag]=c.path.split('#');const i=book.chapters.findIndex(c=>c.path===file);if(i>=0){rememberPosition();show(i,0,frag||'')}},state(){return{ready,animating,controls,chapter,page,pages,width:frame.clientWidth,height:frame.clientHeight,title:book?.title,text:frame.contentDocument?.body?.innerText?.slice(0,100)}}};
+window.stanza={lineGuide:guide.api,setSettingsVisible(visible){if(settingsVisible!==visible){settingsVisible=visible;readingClock()}},load(data,options,position,translations,savedBookmarks=[]){++serial;cancelMotion();releaseResources(frame);readerLabels(translations);chrome(true);book=data;readingProgress=createBookProgress(data.chapters);bookmarks=savedBookmarks;previousPosition=null;document.getElementById("return-position").hidden=true;renderBookmarks();prefs=options;renderContents();show(position?.chapter||0,position?.progress||0);return true},refreshContent(){++policyRevision;show(chapter,ready?(pages>1?page/(pages-1):0):requestedProgress);return true},goToChapter(index){show(index)},next(){return turn(1)},previous(){return turn(-1)},configure(options){prefs=options;if(!restyle())show(chapter,pages>1?page/(pages-1):0)},bookmarks(rows){bookmarks=rows;renderBookmarks()},jump(index){if(!ready||animating)return;const c=book.toc[index], [file,frag]=c.path.split('#');const i=book.chapters.findIndex(c=>c.path===file);if(i>=0){rememberPosition();show(i,0,frag||'')}},state(){return{ready,animating,controls,chapter,page,pages,width:frame.clientWidth,height:frame.clientHeight,title:book?.title,text:frame.contentDocument?.body?.innerText?.slice(0,100)}}};
 let resizing;
 // A native re-layout can raise resize with nothing changed (the window and chrome still measure as at
 // the last pagination): skip, so a page turn in flight is not cancelled. Otherwise restyle the loaded
@@ -328,7 +368,9 @@ let resizing;
 function reflow(){clearTimeout(resizing);resizing=setTimeout(()=>{
  if(!book)return;
  const w=Math.max(1,innerWidth)+'px',h=Math.max(1,innerHeight)+'px';
- if(frame.style.width===w&&frame.style.height===h&&chromeSize().join(',')===measuredChrome)return;
+ if(frame.style.width===w&&frame.style.height===h&&safeArea().join(',')===measuredInsets){
+  measuredChrome=chromeSize().join(',');guide.reposition();return;
+ }
  if(!restyle())show(chapter,pages>1?page/(pages-1):0)
 },150)}
 window.addEventListener('resize',reflow);

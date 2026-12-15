@@ -4,20 +4,20 @@ flow:
   - wait_for: { id: library_folders }
   - select: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
-  - input: { id: library_search, text: waistcoat }
+  - toolbar: { item: day::search, text: waistcoat }
   - assert_missing: { id: library_empty }
   - select: { id: library_list, index: 0 }
   - wait_for: { id: local_book_title }
   - assert_text: { id: local_book_title, text: "Alice's Adventures in Wonderland" }
   - screenshot: { name: persistence-chapter-search }
   - nav_back: { only_on: [uikit, material, gtk, qt, xaml, arkui, dom] }
-  - input: { id: library_search, text: Carroll }
+  - toolbar: { item: day::search, text: Carroll }
   - assert_missing: { id: library_empty }
-  - input: { id: library_search, text: fantasy }
+  - toolbar: { item: day::search, text: fantasy }
   - assert_missing: { id: library_empty }
-  - input: { id: library_search, text: 'title:NoSuchFixture' }
+  - toolbar: { item: day::search, text: 'title:NoSuchFixture' }
   - wait_for: { id: library_empty }
-  - input: { id: library_search, text: Alice }
+  - toolbar: { item: day::search, text: Alice }
   - assert_missing: { id: library_empty }
   - select: { id: library_list, index: 0 }
   - wait_for: { id: open_local_book }

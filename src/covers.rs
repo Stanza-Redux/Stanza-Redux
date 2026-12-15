@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Row-scoped, bounded cover loading. No native image decoder sees the full-size download.
 use crate::*;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod saved;
+#[cfg(not(target_arch = "wasm32"))]
+mod svg;
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
@@ -125,21 +129,35 @@ async fn load(url: String) -> Cover {
     if let Some(bytes) = cached(&url) {
         return bytes;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(path) = url.strip_prefix("library:") {
+        let id = path
+            .strip_prefix("books/")?
+            .strip_suffix(".cover")?
+            .to_owned();
+        let preview = background(move || saved::load(&shelf::root().ok()?, &id))
+            .await
+            .ok()??;
+        if let Some(key) = content_restrictions::metadata_message(&preview.metadata) {
+            return Some(CoverContent::Restricted(key));
+        }
+        return (!preview.png.is_empty()).then(|| CoverContent::Image(Arc::new(preview.png)));
+    }
     let result = async {
-        let bytes = if let Some(path) = url.strip_prefix("library:") {
+        #[cfg(target_arch = "wasm32")]
+        if let Some(path) = url.strip_prefix("library:") {
             if content_restrictions::enabled() {
-                // Check the EPUB itself, including pre-upgrade covers whose database metadata
-                // is missing. Never display saved pixels before the policy check completes.
                 let id = path.strip_prefix("books/")?.strip_suffix(".cover")?;
                 let book = epub::open_saved(id).await.ok()?;
                 if let Some(key) = content_restrictions::metadata_message(&book.metadata) {
                     return Some(CoverContent::Restricted(key));
                 }
             }
-            day_part_filesystem::read_future(path).await.ok()?
-        } else {
-            fetch_bytes(&url, 4 * 1024 * 1024).await.ok()?.0
-        };
+            return Some(CoverContent::Image(Arc::new(
+                day_part_filesystem::read_future(path).await.ok()?,
+            )));
+        }
+        let bytes = fetch_bytes(&url, 4 * 1024 * 1024).await.ok()?.0;
         #[cfg(not(target_arch = "wasm32"))]
         let bytes = background(move || thumbnail(bytes)).await.ok()?.ok()?;
         Some(CoverContent::Image(Arc::new(bytes)))
@@ -402,7 +420,7 @@ mod tests {
             ),
             ("urn:stanza:synthetic-unrestricted-book", false),
         ] {
-            let bytes = content_restrictions::cover_fixture(uid);
+            let bytes = content_restrictions::cover_fixture_with_image(uid, cover.get_ref());
             let book = epub::parse(&bytes).unwrap();
             let path = dir.join(format!("{}.epub", book.id));
             std::fs::write(&path, &bytes).unwrap();
@@ -410,6 +428,7 @@ mod tests {
             // No metadata database: models a saved cover from an earlier release.
             let url = format!("library:books/{}.cover", book.id);
             for _ in 0..2 {
+                clear_cache();
                 let result = futures_lite::future::block_on(load(url.clone()));
                 if should_hide && env!("STANZA_STOREFRONT") == "google-play" {
                     assert!(matches!(result, Some(CoverContent::Restricted(_))));
@@ -421,6 +440,17 @@ mod tests {
                 std::fs::read(crate::shelf::path(&dir, &book.id).unwrap()).unwrap(),
                 bytes
             );
+            let cached = dir.join(".stanza/covers-v1").join(&book.id);
+            assert!(cached.is_file());
+            // Editing the EPUB at the same path must hide all previously cached pixels.
+            std::fs::write(&path, vec![0; bytes.len()]).unwrap();
+            assert!(futures_lite::future::block_on(load(url.clone())).is_none());
+            std::fs::write(&path, &bytes).unwrap();
+            std::fs::write(&cached, b"broken cache").unwrap();
+            assert!(futures_lite::future::block_on(load(url)).is_some());
+            assert_ne!(std::fs::read(&cached).unwrap(), b"broken cache");
+            shelf::remove(&dir, &book.id).unwrap();
+            assert!(!cached.exists());
         }
     }
     #[test]

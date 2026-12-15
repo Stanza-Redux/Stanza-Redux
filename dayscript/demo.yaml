@@ -11,7 +11,7 @@ flow:
   - screenshot: { name: library }
   - select: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
-  - input: { id: library_search, text: Alice }
+  - toolbar: { item: day::search, text: Alice }
   - select: { id: library_list, index: 0 }
   - wait_for: { id: open_local_book }
   - tap: { id: open_local_book }
@@ -32,7 +32,7 @@ flow:
   - wait_for: { id: font_size }
   - set_value: { id: font_size, value: 26 }
   - select: { id: reader_theme, index: 2 }
-  - select: { id: reader_columns, index: 1 }
+  - select: { id: reader_columns, index: 2 }
   - screenshot: { name: settings }
   - tap: { id: reader_settings_done }
   - wait_for: { id: book_webview }

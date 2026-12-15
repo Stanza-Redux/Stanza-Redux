@@ -108,22 +108,51 @@ pref_enum! {
         Montserrat = "montserrat",
         NotoSans = "noto-sans",
         NotoSerif = "noto-serif",
+        Literata = "literata",
+        Atkinson = "atkinson-hyperlegible-next",
+        Themed = "theme",
     }
 }
 pref_enum! {
-    /// The reader's colors: three presets, or the custom paper and ink below.
+    /// The reader's colors, including the app's effective light or dark appearance.
     enum ReaderTheme {
         Light = "light",
         Sepia = "sepia",
         Dark = "dark",
         Custom = "custom",
+        FollowApp = "app",
+        Paper = "paper",
+        Quiet = "quiet",
+        Sage = "sage",
+        SolarizedLight = "solarized-light",
+        SolarizedDark = "solarized-dark",
+        GruvboxLight = "gruvbox-light",
+        GruvboxDark = "gruvbox-dark",
+        Nord = "nord",
     }
 }
 pref_enum! {
-    /// Text columns on a wide window.
+    /// Choose a spread from the reading viewport or request a fixed column count.
     enum Columns {
+        Auto = "auto",
         One = "1",
         Two = "2",
+    }
+}
+impl ReaderTheme {
+    /// Paper, ink and typeface for named reading presets. Manual color wells are independent.
+    fn preset(self) -> Option<(u32, u32, ReaderFont)> {
+        match self {
+            Self::Paper => Some((0xf8f5ec, 0x302d27, ReaderFont::Literata)),
+            Self::Quiet => Some((0xdedfe1, 0x303238, ReaderFont::Atkinson)),
+            Self::Sage => Some((0xe2eadb, 0x26372b, ReaderFont::NotoSerif)),
+            Self::SolarizedLight => Some((0xfdf6e3, 0x40565d, ReaderFont::Literata)),
+            Self::SolarizedDark => Some((0x002b36, 0xa3b6b6, ReaderFont::Literata)),
+            Self::GruvboxLight => Some((0xfbf1c7, 0x3c3836, ReaderFont::NotoSerif)),
+            Self::GruvboxDark => Some((0x282828, 0xebdbb2, ReaderFont::NotoSerif)),
+            Self::Nord => Some((0x2e3440, 0xe5e9f0, ReaderFont::Atkinson)),
+            Self::Light | Self::Sepia | Self::Dark | Self::Custom | Self::FollowApp => None,
+        }
     }
 }
 const DEFAULT_PAPER: &str = "#f4ead6";
@@ -137,11 +166,12 @@ static MARGINS: Pref<f64> = Pref::new("stanza.margin", || 24.);
 /// the middle half. The default clears the reader's bars on a phone held upright.
 static VERTICAL_MARGIN: Pref<f64> = Pref::new("stanza.vertical_margin", || 0.15);
 static PARAGRAPH_SPACING: Pref<f64> = Pref::new("stanza.paragraph_spacing", || 0.6);
-static FONT: Pref<ReaderFont> = Pref::new("stanza.font", || ReaderFont::Serif);
+static FONT: Pref<ReaderFont> = Pref::new("stanza.font", || ReaderFont::Themed);
 static THEME: Pref<ReaderTheme> = Pref::new("stanza.theme", || ReaderTheme::Sepia);
-static COLUMNS: Pref<Columns> = Pref::new("stanza.columns", || Columns::Two);
+static COLUMNS: Pref<Columns> = Pref::new("stanza.columns", || Columns::Auto);
 static PAPER: Pref<String> = Pref::new("stanza.paper", || DEFAULT_PAPER.into());
 static INK: Pref<String> = Pref::new("stanza.ink", || DEFAULT_INK.into());
+static LINE_GUIDE: Pref<bool> = Pref::new("stanza.line_guide", || false);
 static JUSTIFIED: Pref<bool> = Pref::new("stanza.justified", || false);
 static HYPHENATION: Pref<bool> = Pref::new("stanza.hyphenation", || true);
 /// Hide the system status bar while a book is open (phones and tablets).
@@ -173,17 +203,39 @@ fn rgb_u32(hex: &str, fallback: &str) -> u32 {
 /// The preferences object the reader bridge takes (`stanza.load`, `stanza.configure`). Every
 /// read is tracked, so a watcher over it runs again when any setting changes.
 fn reader_config() -> serde_json::Value {
+    // Reading the reactive appearance here also updates an already-open reader
+    // when the platform switches appearance while the app follows the system.
+    let theme = match THEME.get() {
+        ReaderTheme::FollowApp if day::dark_mode() => ReaderTheme::Dark,
+        ReaderTheme::FollowApp => ReaderTheme::Light,
+        explicit => explicit,
+    };
+    let preset = theme.preset();
+    let font = match FONT.get() {
+        ReaderFont::Themed => preset.map_or(ReaderFont::Serif, |(_, _, font)| font),
+        manual => manual,
+    };
+    let (paper, ink) = preset.map_or_else(
+        || {
+            (
+                rgb_u32(&PAPER.get(), DEFAULT_PAPER),
+                rgb_u32(&INK.get(), DEFAULT_INK),
+            )
+        },
+        |(paper, ink, _)| (paper, ink),
+    );
     serde_json::json!({
         "size": FONT_SIZE.get(),
         "line": LINE_HEIGHT.get(),
         "margin": MARGINS.get(),
         "vertical_margin": VERTICAL_MARGIN.get(),
         "paragraph_spacing": PARAGRAPH_SPACING.get(),
-        "font": position(ReaderFont::ALL, &FONT.get()),
-        "theme": position(ReaderTheme::ALL, &THEME.get()),
-        "columns": position(Columns::ALL, &COLUMNS.get()) + 1,
-        "paper": rgb_u32(&PAPER.get(), DEFAULT_PAPER),
-        "ink": rgb_u32(&INK.get(), DEFAULT_INK),
+        "font": position(ReaderFont::ALL, &font),
+        "theme": if preset.is_some() { position(ReaderTheme::ALL, &ReaderTheme::Custom) } else { position(ReaderTheme::ALL, &theme) },
+        "columns": match COLUMNS.get() { Columns::Auto => 0, Columns::One => 1, Columns::Two => 2 },
+        "paper": paper,
+        "ink": ink,
+        "line_guide": LINE_GUIDE.get(),
         "justified": JUSTIFIED.get(),
         "hyphenation": HYPHENATION.get(),
         "hide_status_bar": HIDE_STATUS_BAR.get(),
@@ -228,12 +280,15 @@ fn install_preferences() -> Prefs {
                                 &FONT,
                                 res::str::font(),
                                 [
+                                    (ReaderFont::Themed, res::str::font_theme_default()),
                                     (ReaderFont::Serif, res::str::serif()),
                                     (ReaderFont::Sans, res::str::sans()),
                                     (ReaderFont::Mono, res::str::mono()),
                                     (ReaderFont::Montserrat, res::str::font_montserrat()),
                                     (ReaderFont::NotoSans, res::str::font_noto_sans()),
                                     (ReaderFont::NotoSerif, res::str::font_noto_serif()),
+                                    (ReaderFont::Literata, res::str::font_literata()),
+                                    (ReaderFont::Atkinson, res::str::font_atkinson()),
                                 ],
                             )
                             .id(id!(reader_font)),
@@ -258,6 +313,14 @@ fn install_preferences() -> Prefs {
                             rows::toggle(&HYPHENATION, res::str::hyphenation())
                                 .id(id!(reader_hyphenation)),
                         ),
+                )
+                .section(
+                    Section::new()
+                        .row(
+                            rows::toggle(&LINE_GUIDE, res::str::line_guide())
+                                .id(id!(reader_line_guide)),
+                        )
+                        .footer(res::str::line_guide_hint()),
                 )
                 .section(
                     Section::new()
@@ -289,6 +352,7 @@ fn install_preferences() -> Prefs {
                                 &COLUMNS,
                                 res::str::columns(),
                                 [
+                                    (Columns::Auto, res::str::column_auto()),
                                     (Columns::One, res::str::column_one()),
                                     (Columns::Two, res::str::column_two()),
                                 ],
@@ -343,7 +407,7 @@ fn install_preferences() -> Prefs {
 }
 
 fn theme_row() -> Row {
-    // A menu, like Typeface: four segments crowd a phone's row and wrap the title.
+    // Use a menu so every theme fits on a phone.
     rows::choice(
         &THEME,
         res::str::theme(),
@@ -352,6 +416,18 @@ fn theme_row() -> Row {
             (ReaderTheme::Sepia, res::str::sepia()),
             (ReaderTheme::Dark, res::str::dark()),
             (ReaderTheme::Custom, res::str::custom()),
+            (ReaderTheme::FollowApp, res::str::theme_follow_app()),
+            (ReaderTheme::Paper, res::str::theme_paper()),
+            (ReaderTheme::Quiet, res::str::theme_quiet()),
+            (ReaderTheme::Sage, res::str::theme_sage()),
+            (
+                ReaderTheme::SolarizedLight,
+                res::str::theme_solarized_light(),
+            ),
+            (ReaderTheme::SolarizedDark, res::str::theme_solarized_dark()),
+            (ReaderTheme::GruvboxLight, res::str::theme_gruvbox_light()),
+            (ReaderTheme::GruvboxDark, res::str::theme_gruvbox_dark()),
+            (ReaderTheme::Nord, res::str::theme_nord()),
         ],
     )
     .id(id!(reader_theme))
@@ -622,6 +698,11 @@ impl App {
                         "returnPosition":res::str::return_position().format(),
                         "contentsSearch":res::str::contents_search().format(),
                         "contentsEmpty":res::str::contents_empty().format(),
+                        "lineGuide":res::str::line_guide().format(),
+                        "bookPercent":res::str::book_percent("{percent}").format(),
+                        "estimating":res::str::estimating_time().format(),
+                        "minutesLeft":res::str::minutes_left("{minutes}").format(),
+                        "hoursLeft":res::str::hours_left(res::str::HoursLeft { hours:"{hours}", minutes:"{minutes}" }).format(),
                         "chapterPercent":res::str::chapter_percent("{percent}").format(),
                         "locale":day::locale().get_untracked(),
                     });
@@ -731,7 +812,7 @@ async fn fetch_bytes(url: &str, limit: usize) -> Result<(Vec<u8>, String), AppEr
     )
     .await?;
     let final_url = response.url().to_owned();
-    Ok((read_body(response, limit, None).await?, final_url))
+    Ok((read_body(response, limit, |_, _, _| {}).await?, final_url))
 }
 async fn http_get(
     client: &day_part_http::Client,
@@ -754,7 +835,7 @@ async fn http_get(
 async fn read_body(
     r: day_part_http::Streaming,
     limit: usize,
-    app: Option<App>,
+    mut received: impl FnMut(&[u8], u64, Option<u64>),
 ) -> Result<Vec<u8>, AppError> {
     if r.expected_length().is_some_and(|n| n > limit as u64) {
         return Err(AppError::new(res::str::download_limit));
@@ -767,18 +848,18 @@ async fn read_body(
         if bytes.len() + chunk.len() > limit {
             return Err(AppError::new(res::str::download_limit));
         }
+        received(&chunk, (bytes.len() + chunk.len()) as u64, total);
         bytes.extend(chunk);
-        if let Some(app) = app {
-            app.download.update(|active| {
-                if let Some(download) = active {
-                    download.received = bytes.len() as u64;
-                    download.total = total.or(download.total);
-                }
-            });
-        }
     }
     Ok(bytes)
 }
+// Android recreates the activity on an appearance or language change, then restores the
+// reading route on the new tree. The manifest for that route must outlive the old tree.
+#[cfg(target_os = "android")]
+thread_local! {
+    static PRIMARY_BOOK: Signal<Option<Arc<epub::Book>>> = Signal::global(None);
+}
+
 pub fn root() -> impl Piece {
     catalog_config::initialize();
     let prefs = install_preferences();
@@ -811,6 +892,9 @@ pub fn root() -> impl Piece {
         catalog_editor: Signal::new(None),
         library_path: Signal::new(Vec::new()),
         library_selection: Signal::new(None),
+        #[cfg(target_os = "android")]
+        book: PRIMARY_BOOK.with(|book| *book),
+        #[cfg(not(target_os = "android"))]
         book: Signal::new(None),
         status: Signal::new(database_error),
         busy: Signal::new(false),
@@ -846,8 +930,10 @@ pub fn root() -> impl Piece {
     #[cfg(not(target_arch = "wasm32"))]
     watch(
         move || a.reader_open.get().is_some(),
-        |open, previous| {
+        move |open, previous| {
             if !*open && previous == Some(&true) {
+                #[cfg(target_os = "android")]
+                a.book.set(None);
                 sync::flush();
             }
         },

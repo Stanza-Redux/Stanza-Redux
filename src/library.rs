@@ -40,7 +40,9 @@ impl Route for Page {
     }
 }
 fn push(a: App, page: Page) {
-    a.library_query.set(String::new());
+    if !matches!(page, Page::Book(_)) {
+        a.library_query.set(String::new());
+    }
     a.library_path.update(|p| p.push(page));
 }
 fn heading(title: String) -> Vec<ToolbarEntry> {
@@ -68,7 +70,14 @@ fn actions(a: App, title: String) -> Vec<ToolbarEntry> {
     actions
 }
 pub fn view(a: App) -> impl Piece {
-    nav_stack(a.library_path, folders(a, None))
+    let root_query = Signal::new(String::new());
+    let root = when(
+        move || !root_query.get().trim().is_empty(),
+        move || books(a, Page::Titles, root_query),
+    )
+    .otherwise(move || folders(a, None))
+    .searchable(Search::new(root_query).prompt(res::str::search_library()));
+    nav_stack(a.library_path, root)
         .title(res::str::library())
         .toolbar(move || {
             if a.library_path.get().is_empty() {
@@ -84,7 +93,9 @@ pub fn view(a: App) -> impl Piece {
                 Page::Authors => folders(a, Some("author")).any(),
                 Page::Genres => folders(a, Some("genre")).any(),
                 Page::Book(b) => scroll(local_details(a, b.clone())).any(),
-                page => books(a, page.clone()).any(),
+                page => books(a, page.clone(), a.library_query)
+                    .searchable(Search::new(a.library_query).prompt(res::str::search_library()))
+                    .any(),
             };
             body.toolbar(move || {
                 if a.library_path.get().last() != Some(&current) {
@@ -256,7 +267,7 @@ fn summary(counts: Option<&Counts>, page: &Page) -> String {
     }
 }
 
-fn books(a: App, page: Page) -> impl Piece {
+fn books(a: App, page: Page, search: Signal<String>) -> impl Piece {
     let Some(db) = a.database.get_untracked() else {
         return label(res::str::database_unavailable()).any();
     };
@@ -266,15 +277,9 @@ fn books(a: App, page: Page) -> impl Piece {
         Page::Genre(name) => Some(("genre".into(), name)),
         _ => None,
     };
-    let query = db.book_query(facet, recent.then_some(RECENTS_LIMIT), move || {
-        a.library_query.get()
-    });
+    let query = db.book_query(facet, recent.then_some(RECENTS_LIMIT), move || search.get());
     let empty = query.clone();
     column((
-        text_field(a.library_query)
-            .placeholder(res::str::search_library())
-            .id(id!(library_search))
-            .padding(Space::M),
         when(
             move || empty.count() == 0,
             move || {

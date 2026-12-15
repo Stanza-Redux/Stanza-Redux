@@ -71,10 +71,10 @@ rmSync(temp, { recursive: true });
         await page.locator('#library_folders [role=option]').nth(0).click();
         if (process.env.DEBUG) console.log('After recents', pass, await page.locator('body').innerText());
         await page.locator('#library_list [role=option]').filter({ hasText: 'Preserved title' }).waitFor();
-        await page.locator('#library_search').fill('Astronomy');
+        await page.locator('input[type=search]:visible').fill('Astronomy');
         await page.locator('#library_list [role=option]').filter({ hasText: 'Preserved title' }).click();
-        await page.locator('#local-book-title').waitFor();
-        assert.equal(await page.locator('#local-book-title').innerText(), 'Preserved title');
+        await page.locator('#local_book_title').waitFor();
+        assert.equal(await page.locator('#local_book_title').innerText(), 'Preserved title');
         assert.match(await page.locator('#book_metadata').innerText(), /Astronomy/);
         if (pass === 0) await page.goto(origin + '/');
       }

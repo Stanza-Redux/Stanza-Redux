@@ -40,7 +40,10 @@ async fn import(a: App, file: FileUrl) {
     let _permit = IMPORTS.acquire().await;
     a.busy.set(true);
     match file.read_limited(64 * 1024 * 1024).await {
-        Ok(bytes) => match a.import_book(bytes, &metadata::Metadata::default()).await {
+        Ok(bytes) => match a
+            .import_book(bytes, None, &metadata::Metadata::default())
+            .await
+        {
             Ok(book) if separate_reader() => {
                 a.busy.set(false);
                 reader_window(a, book);
@@ -81,7 +84,7 @@ pub fn reader_window(a: App, book: epub::Book) {
             };
             reader_app.open(book);
             watch(reader_config, move |p, _| {
-                if reader_app.ready.get_untracked() && !reader_app.reader_settings.get_untracked() {
+                if reader_app.ready.get_untracked() {
                     reader_app.eval(format!("stanza.configure({p})"));
                 }
             });

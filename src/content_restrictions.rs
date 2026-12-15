@@ -298,6 +298,10 @@ fn placeholder_svg(message: &str) -> String {
 }
 #[cfg(test)]
 pub(crate) fn cover_fixture(uid: &str) -> Vec<u8> {
+    cover_fixture_with_image(uid, b"original synthetic cover bytes")
+}
+#[cfg(test)]
+pub(crate) fn cover_fixture_with_image(uid: &str, image: &[u8]) -> Vec<u8> {
     // Synthetic EPUB with a caller-supplied ID; no publication text or artwork.
     use std::io::{Cursor, Write};
     let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -316,7 +320,6 @@ pub(crate) fn cover_fixture(uid: &str) -> Vec<u8> {
             "chapter.xhtml",
             "<html xmlns='http://www.w3.org/1999/xhtml'><head><title>Fixture</title></head><body><p>Preserved fixture text</p><img src='images/cover.svg'/></body></html>",
         ),
-        ("images/cover.jpg", "original synthetic cover bytes"),
         (
             "images/cover.svg",
             "<svg xmlns='http://www.w3.org/2000/svg'><image href='cover.jpg'/></svg>",
@@ -326,6 +329,9 @@ pub(crate) fn cover_fixture(uid: &str) -> Vec<u8> {
             .unwrap();
         zip.write_all(data.as_bytes()).unwrap();
     }
+    zip.start_file("images/cover.jpg", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(image).unwrap();
     zip.finish().unwrap().into_inner()
 }
 

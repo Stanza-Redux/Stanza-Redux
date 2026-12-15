@@ -891,6 +891,7 @@ pub async fn write_assets(b: &crate::epub::Book, bytes: Vec<u8>) -> Result<Saved
     {
         let id = b.id.clone();
         let name = crate::shelf::name(&b.title, &id);
+        let book = b.clone();
         crate::covers::background(move || -> Result<(), String> {
             use std::io::Write as _;
             let dir = day_part_filesystem::data_dir()
@@ -899,7 +900,9 @@ pub async fn write_assets(b: &crate::epub::Book, bytes: Vec<u8>) -> Result<Saved
             std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             let mut staged = tempfile::NamedTempFile::new_in(&dir).map_err(|e| e.to_string())?;
             staged.write_all(&bytes).map_err(|e| e.to_string())?;
-            crate::shelf::install(&dir, &id, &name, staged).map_err(|e| e.to_string())?;
+            let (_, installed) = crate::shelf::install_verified(&dir, &id, &name, staged)
+                .map_err(|e| e.to_string())?;
+            crate::covers::saved::prepare(&dir, &book, installed.stamp);
             Ok(())
         })
         .await??;

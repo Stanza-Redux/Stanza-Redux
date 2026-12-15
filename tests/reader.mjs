@@ -49,10 +49,37 @@ for (const engine of [chromium, webkit]) test(`${engine.name()}: cover, paginati
     await page.waitForFunction(()=>stanza.state().ready);
     assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#book').contentDocument.documentElement).columnCount),'1');
     assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#book').contentDocument.documentElement).paddingLeft),'32px');
+    // Rotate the mini and fold/unfold the phone with the same chapter open.
+    await page.evaluate(()=>stanza.configure({size:24,line:1.7,margin:32,theme:2,columns:0,font:1}));
+    for (const [width,height,columns] of [[768,1004,1],[1024,748,2],[344,850,1],[690,800,2],[850,344,1],[768,1004,1]]) {
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(({width,height,columns})=>{
+        const frame=document.querySelector('#book');
+        return stanza.state().ready && frame.clientWidth===width && frame.clientHeight===height
+          && getComputedStyle(frame.contentDocument.documentElement).columnCount===String(columns);
+      },{width,height,columns});
+      assert.equal(await page.evaluate(()=>stanza.state().chapter),2);
+    }
+    await page.evaluate(()=>stanza.configure({columns:2}));
+    await page.waitForFunction(()=>stanza.state().ready && getComputedStyle(document.querySelector('#book').contentDocument.documentElement).columnCount==='2');
+    await page.setViewportSize({width:390,height:700});
+    await page.waitForFunction(()=>document.querySelector('#book').clientWidth===390 && stanza.state().ready);
     await page.evaluate(()=>stanza.configure({size:24,line:1.7,margin:32,theme:3,paper:0x102030,ink:0xefdecf,columns:1,font:1}));
     await page.waitForFunction(()=>stanza.state().ready);
     assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#book').contentDocument.documentElement).backgroundColor),'rgb(16, 32, 48)');
     assert.equal(await page.evaluate(()=>getComputedStyle(document.querySelector('#book').contentDocument.body).color),'rgb(239, 222, 207)');
+    // Both offline faces, including real italics, must load into the chapter document.
+    for(const [font,family] of [[6,'Stanza Literata'],[7,'Stanza Atkinson']]) {
+      await page.evaluate(font=>stanza.configure({size:24,line:1.7,margin:32,theme:2,columns:1,font}),font);
+      await page.waitForFunction(()=>stanza.state().ready);
+      const faces=await page.evaluate(async family=>{
+        const doc=document.querySelector('#book').contentDocument;
+        const upright=await doc.fonts.load('400 18px "'+family+'"');
+        const italic=await doc.fonts.load('italic 400 18px "'+family+'"');
+        return [getComputedStyle(doc.body).fontFamily.includes(family),upright.length,italic.length];
+      },family);
+      assert.deepEqual(faces,[true,1,1]);
+    }
     // A change while a chapter is on show restyles that chapter in place, and a burst of them
     // (a slider drag under the settings sheet) settles on the last one.
     await page.evaluate(()=>{document.querySelector('#book').contentDocument.stanzaMark=1});
@@ -214,4 +241,148 @@ for (const engine of [chromium,webkit]) test(`${engine.name()}: sections load th
   await page.evaluate(()=>document.getElementById('close-reader').click());
   assert.equal(await page.evaluate(()=>liveResourceUrls.size),0);
  }finally{await browser.close();await new Promise(r=>server.close(r))}
+});
+
+test('whole-book progress weights spine sizes and learns from recent forward turns', async () => {
+  const {runInNewContext} = await import('node:vm');
+  const make = runInNewContext((await readFile(root + '/book-progress.js', 'utf8')) + '\ncreateBookProgress');
+  let clock = 0;
+  const progress = make([{bytes:1000},{bytes:3000}], () => clock);
+  const read = seconds => { progress.start(); clock += seconds * 1000; progress.advance(0,10); };
+  assert.equal(progress.estimate(1,0,10).fraction, .25);
+  assert.equal(progress.estimate(0,0,10).fraction, 0);
+  for (const seconds of [1, 500, 120, 10, 10]) read(seconds);
+  assert.equal(progress.estimate(0,0,10).minutes, null);
+  read(10);
+  // The 120-second dwell is also rejected relative to this reader's median.
+  assert.equal(progress.estimate(0,0,10).minutes, 7);
+  progress.start(); clock += 30000; progress.pause(); progress.advance(0,10);
+  assert.equal(progress.estimate(1,0,10).minutes, 5);
+  for (let i=0;i<12;i++) read(30);
+  assert.equal(progress.estimate(1,0,10).minutes, 15);
+  assert.equal(progress.estimate(1,9,10).minutes, 0);
+  assert.equal(progress.estimate(1,9,10).fraction, 1);
+});
+
+for (const engine of [chromium, webkit]) test(engine.name() + ': reading guide, touch selection and book status', async () => {
+  const server = createServer(async (req,res) => {
+    const url = new URL(req.url,'http://localhost');
+    const files = ['index.html','styles.js','reader.js','line-guide.js','book-progress.js'];
+    const name = url.pathname.slice(1) || 'index.html';
+    if (!files.includes(name)) { res.writeHead(404).end(); return; }
+    res.setHeader('Content-Type',name.endsWith('.js') ? 'text/javascript' : 'text/html');
+    res.end(await readFile(path.join(root,name)));
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await engine.launch();
+  try {
+    const page=await browser.newPage({hasTouch:true,viewport:{width:900,height:720}});
+    await installResourceFixture(page);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    const lines=Array.from({length:65},(_,i)=>'<p id="r'+i+'">Text <em>for</em> line '+i+'</p>').join('');
+    const html='<html><body>'+lines+'</body></html>';
+    const asset={mime:'application/xhtml+xml',data:Buffer.from(html).toString('base64')};
+    const chapters=[{title:'One',path:'a.xhtml',bytes:1000},{title:'Two',path:'b.xhtml',bytes:3000}];
+    await page.evaluate(({chapters,asset})=>fixtureLoad({chapters,toc:chapters,assets:{'a.xhtml':asset,'b.xhtml':asset}},
+      {columns:2,size:20,margin:32,line_guide:true},{},{locale:'en',bookPercent:'Book {percent}',estimating:'Learning fixture',minutesLeft:'Left {minutes}'}),{chapters,asset});
+    const settled=()=>page.waitForFunction(()=>stanza.state().ready);
+    await settled();
+    const band=page.locator('#line-guide');
+    assert.equal(await band.isVisible(),true);
+    assert.equal(await page.locator('#time-left').innerText(),'Learning fixture');
+    const points=await page.evaluate(()=>[...document.querySelector('#book').contentDocument.querySelectorAll('p')].map(p=>{
+      const range=p.ownerDocument.createRange();range.selectNodeContents(p.firstChild);
+      const r=range.getBoundingClientRect();return {id:p.id,x:r.left+r.width/2,y:r.top+r.height/2,top:r.top,bottom:r.bottom};
+    }).filter(p=>p.x>0&&p.x<innerWidth&&p.y>90&&p.y<innerHeight-110));
+    const right=points.filter(p=>p.x>450);
+    const target=right[Math.floor(right.length/2)];
+    const matches=async p=>{
+      await page.waitForFunction(({x,y})=>{const b=document.querySelector('#line-guide'),r=b.getBoundingClientRect();
+        return !b.hidden&&r.left<=x&&r.right>=x&&r.top<=y&&r.bottom>=y;},p);
+    };
+    await page.mouse.move(target.x,target.y);await matches(target);
+    await page.waitForFunction(()=>Math.abs(document.querySelector('#line-guide').getBoundingClientRect().x-454)<.05);
+    const mouseBand=await band.boundingBox();
+    assert.ok(Math.abs(mouseBand.x-454)<.05);assert.ok(Math.abs(mouseBand.width-442)<.05);
+    const nextLine=right[right.indexOf(target)+1];
+    assert.ok(target.bottom<nextLine.top,'fixture has whitespace between lines');
+    const guidePosition=()=>band.evaluate(async el=>{
+      // Let the reader process the mouse move before sampling its destination.
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      return el.hidden ? null : el.style.transform;
+    });
+    const lastLine=await guidePosition();
+    await page.mouse.move(target.x,(target.bottom+nextLine.top)/2);
+    assert.equal(await guidePosition(),lastLine,'crossing whitespace keeps the guide on its line');
+    await page.locator('#appearance').hover();
+    assert.equal(await guidePosition(),lastLine,'leaving the chapter keeps the guide on its line');
+    await page.mouse.move(nextLine.x,nextLine.y);await matches(nextLine);
+    assert.notEqual(await guidePosition(),lastLine,'hovering another line moves the guide');
+    assert.equal(await page.evaluate(()=>stanza.lineGuide.moveTo('#missing',0)),false);
+    await page.evaluate(()=>stanza.lineGuide.reset());
+    const from=await band.boundingBox();
+    assert.equal(from.x,4);assert.equal(from.width,442);
+    // A quick edge tap or a stationary press on the band must never reach the chapter.
+    const touch=(type,x,y)=>page.evaluate(({type,x,y})=>{
+      const d=document.querySelector('#book').contentDocument;
+      const event=type==='click'||type==='contextmenu' ? new MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:y})
+        : new PointerEvent(type,{pointerType:'touch',pointerId:42,isPrimary:true,button:0,clientX:x,clientY:y,bubbles:true,cancelable:true});
+      return d.elementFromPoint(x,y).dispatchEvent(event);
+    },{type,x,y});
+    const y=from.y+from.height/2;
+    const tap=await page.evaluate(()=>stanza.state().controls);
+    assert.equal(await touch('pointerdown',12,y),false);
+    assert.ok(await band.evaluate(el=>el.classList.contains('held')));
+    assert.equal(await touch('contextmenu',12,y),false);
+    assert.equal(await touch('pointerup',12,y),false);
+    assert.equal(await touch('click',12,y),false);
+    assert.equal(await page.evaluate(()=>stanza.state().controls),tap);
+    const freeY=y+from.height+8;
+    assert.equal(await touch('pointerdown',12,freeY),true);
+    assert.equal(await touch('contextmenu',12,freeY),true);
+    await touch('pointerup',12,freeY);
+    // Move immediately, then release beyond the starting rectangle.
+    assert.equal(await touch('pointerdown',from.x+from.width-8,y),false);
+    assert.equal(await touch('pointermove',target.x,target.y),false);
+    assert.equal(await touch('pointerup',target.x,target.y),false);
+    assert.equal(await band.evaluate(el=>getComputedStyle(el).transitionDuration),'0.45s');
+    await page.waitForFunction(()=>{const x=document.getElementById('line-guide').getBoundingClientRect().x;return x>4 && x<454});
+    await page.waitForFunction(({x,y})=>{
+      const r=document.getElementById('line-guide').getBoundingClientRect();
+      return Math.abs(r.left-454)<.1 && r.left<x && r.right>x && r.bottom<y && y-r.bottom<65;
+    },target);
+    await page.mouse.move(target.x+2,target.y);await matches(target);
+    assert.equal(await page.evaluate(()=>stanza.state().page),0);
+    const selection=await page.evaluate(id=>{
+      const d=document.querySelector('#book').contentDocument, p=d.getElementById(id);
+      const range=d.createRange();range.selectNodeContents(p);d.getSelection().removeAllRanges();d.getSelection().addRange(range);
+      p.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:850}));
+      return [d.getSelection().toString(),stanza.state().page];
+    },target.id);
+    assert.ok(selection[0].includes('Text for line')); assert.equal(selection[1],0);
+    await page.evaluate(()=>document.querySelector('#book').contentDocument.getSelection().removeAllRanges());
+    assert.equal(await page.evaluate(()=>stanza.lineGuide.moveTo('#r60',6)),true);
+    await settled();
+    assert.ok(await page.evaluate(()=>stanza.state().page)>0);
+    assert.equal(await band.isVisible(),true);
+    await page.evaluate(()=>stanza.previous());await settled();
+    const bottom=await band.boundingBox();
+    assert.ok(bottom.y>360 && bottom.x>450,'back lands on the last line in reading order');
+    await page.evaluate(()=>stanza.next());await settled();
+    const top=await band.boundingBox();
+    assert.ok(top.y<240 && top.x<450,'forward lands on the first line');
+    await page.evaluate(()=>stanza.goToChapter(1));await settled();
+    await page.evaluate(()=>stanza.previous());await settled();
+    assert.equal(await page.evaluate(()=>stanza.state().chapter),0);
+    assert.ok((await band.boundingBox()).y>=top.y,'previous chapter lands at its final visible line');
+    await page.evaluate(()=>stanza.goToChapter(1));await settled();
+    assert.equal(await page.locator('#book-percent').innerText(),'Book 25%');
+    await page.evaluate(()=>stanza.configure({columns:1,margin:64,line_guide:true}));await settled();
+    const single=await band.boundingBox();assert.equal(single.x,4);assert.equal(single.width,892);
+    await page.emulateMedia({reducedMotion:'reduce'});
+    assert.equal(await band.evaluate(el=>{el.classList.add('glide');return getComputedStyle(el).transitionDuration}),'0s');
+    await page.evaluate(()=>stanza.configure({line_guide:false}));await settled();
+    assert.equal(await band.isVisible(),false);
+    assert.equal(await page.evaluate(()=>stanza.lineGuide.moveTo('#r0')),false);
+  } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
 });

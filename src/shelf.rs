@@ -79,7 +79,13 @@ pub(crate) fn path(dir: &Path, id: &str) -> io::Result<PathBuf> {
         Err(e) => Err(e),
     }
 }
+#[cfg(test)]
+thread_local! {
+    pub(crate) static DIGEST_READS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 pub(crate) fn digest(file: &mut fs::File) -> io::Result<String> {
+    #[cfg(test)]
+    DIGEST_READS.with(|reads| reads.set(reads.get() + 1));
     let mut hasher = digest_io::IoWrapper(Sha256::new());
     io::copy(file, &mut hasher)?;
     Ok(hex::encode(hasher.0.finalize()))
@@ -90,12 +96,66 @@ fn matches(path: &Path, id: &str) -> io::Result<bool> {
     }
     Ok(digest(&mut fs::File::open(path)?)? == id)
 }
+/// The filesystem identity of bytes verified for an edition. A replacement or edit
+/// invalidates derived cover data even when the display filename is reused.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+pub(crate) struct FileStamp {
+    len: u64,
+    modified: std::time::SystemTime,
+    #[cfg(unix)]
+    unix: (u64, u64, i64, i64),
+    #[cfg(windows)]
+    created: u64,
+}
+impl FileStamp {
+    pub(crate) fn read(meta: &fs::Metadata) -> io::Result<Self> {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        #[cfg(windows)]
+        use std::os::windows::fs::MetadataExt;
+        Ok(Self {
+            len: meta.len(),
+            modified: meta.modified()?,
+            #[cfg(unix)]
+            unix: (meta.dev(), meta.ino(), meta.ctime(), meta.ctime_nsec()),
+            #[cfg(windows)]
+            created: meta.creation_time(),
+        })
+    }
+}
+pub(crate) struct VerifiedFile {
+    pub(crate) file: fs::File,
+    pub(crate) stamp: FileStamp,
+}
+impl VerifiedFile {
+    pub(crate) fn open(path: &Path, id: &str) -> io::Result<Option<Self>> {
+        if !fs::symlink_metadata(path)?.is_file() {
+            return Ok(None);
+        }
+        let mut file = fs::File::open(path)?;
+        let stamp = FileStamp::read(&file.metadata()?)?;
+        if digest(&mut file)? != id || FileStamp::read(&file.metadata()?)? != stamp {
+            return Ok(None);
+        }
+        Ok(Some(Self { file, stamp }))
+    }
+}
 pub(crate) fn install(
     dir: &Path,
     id: &str,
     preferred: &str,
-    mut stage: NamedTempFile,
+    stage: NamedTempFile,
 ) -> io::Result<PathBuf> {
+    install_verified(dir, id, preferred, stage).map(|(path, _)| path)
+}
+/// Keep the handle to the exact staged (or validated existing) file. Callers can
+/// parse it and attach derived data without a second checksum or a path reopen.
+pub(crate) fn install_verified(
+    dir: &Path,
+    id: &str,
+    preferred: &str,
+    mut stage: NamedTempFile,
+) -> io::Result<(PathBuf, VerifiedFile)> {
     let index = receipt(dir, id)?;
     if !valid(preferred) {
         return Err(io::ErrorKind::InvalidData.into());
@@ -105,16 +165,20 @@ pub(crate) fn install(
     stage.as_file().sync_all()?;
     for name in candidates(preferred, id) {
         let dest = dir.join(&name);
-        match stage.persist_noclobber(&dest) {
-            Ok(_) => {}
+        let installed = match stage.persist_noclobber(&dest) {
+            Ok(file) => VerifiedFile {
+                stamp: FileStamp::read(&file.metadata()?)?,
+                file,
+            },
             Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => {
                 stage = e.file;
-                if !matches(&dest, id)? {
+                let Some(existing) = VerifiedFile::open(&dest, id)? else {
                     continue;
-                }
+                };
+                existing
             }
             Err(e) => return Err(e.error),
-        }
+        };
         let mut record = NamedTempFile::new_in(&records)?;
         record.write_all(name.as_bytes())?;
         record.as_file().sync_all()?;
@@ -131,7 +195,7 @@ pub(crate) fn install(
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),
         }
-        return Ok(dest);
+        return Ok((dest, installed));
     }
     Err(io::ErrorKind::AlreadyExists.into())
 }
@@ -182,6 +246,7 @@ pub(crate) fn remove(dir: &Path, id: &str) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
+    crate::covers::saved::remove(dir, id)?;
     match fs::remove_file(receipt(dir, id)?) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         other => other,

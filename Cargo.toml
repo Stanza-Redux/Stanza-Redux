@@ -89,6 +89,7 @@ day-piece-webdav-settings = { version = "0.*" }
 day-part-keychain = "0.*"
 futures-lite = "2"
 tempfile = "3"
+resvg = { version = "0.50", default-features = false, features = ["raster-images"] }
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "ico"] }
 # Match day-persistence and day-sync so the app links one copy of SQLite.
 rusqlite = { version = "0.40", features = ["bundled"] }

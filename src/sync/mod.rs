@@ -607,14 +607,14 @@ async fn materialize(
     book: &str,
     root: &Path,
     repair: bool,
-) -> Result<()> {
+) -> Result<Option<crate::shelf::VerifiedFile>> {
     if !profile::book_id(book) {
         return Err(Error::InvalidWire);
     }
     let _guard = DOWNLOAD.lock().await;
     let path = crate::shelf::path(root, book).map_err(io)?;
     if !repair && path.is_file() {
-        return Ok(());
+        return Ok(None);
     }
     let asset = db.db.try_with_connection(|c| {
         let lookup =
@@ -658,8 +658,9 @@ async fn materialize(
     let preferred = asset
         .file
         .map_or_else(|| crate::shelf::name(&record.title, book), |f| f.name);
-    crate::shelf::install(root, book, &preferred, ready).map_err(io)?;
-    Ok(())
+    let (_, installed) =
+        crate::shelf::install_verified(root, book, &preferred, ready).map_err(io)?;
+    Ok(Some(installed))
 }
 pub(crate) async fn ensure_book(book: &str) -> Result<()> {
     if !profile::book_id(book) {
@@ -673,19 +674,24 @@ pub(crate) async fn ensure_book(book: &str) -> Result<()> {
     let path = crate::shelf::path(&root, book).map_err(io)?;
     let db = library()?;
     let repair = path.is_file();
-    let local_verified = if repair {
-        crate::covers::background(move || -> Result<String> {
-            let mut file = std::fs::File::open(path).map_err(io)?;
-            crate::shelf::digest(&mut file).map_err(io)
-        })
-        .await
-        .map_err(|_| Error::Integrity)??
-            == book
+    let id = book.to_owned();
+    let existing = if repair {
+        crate::covers::background(move || crate::shelf::VerifiedFile::open(&path, &id))
+            .await
+            .map_err(|_| Error::Integrity)?
+            .map_err(io)?
     } else {
-        false
+        None
     };
-    if !local_verified {
-        materialize(
+    if let Some(verified) = existing {
+        if db
+            .try_book(book)?
+            .is_some_and(|b| b.indexed != crate::storage::SEARCH_INDEX_VERSION)
+        {
+            enrich(&db, book, Some(verified)).await?;
+        }
+    } else {
+        let installed = materialize(
             &db,
             &store(&a).map_err(|_| invalid())?,
             a.identity.space(),
@@ -694,13 +700,7 @@ pub(crate) async fn ensure_book(book: &str) -> Result<()> {
             repair,
         )
         .await?;
-    }
-    if !local_verified
-        || db
-            .try_book(book)?
-            .is_some_and(|b| b.indexed != crate::storage::SEARCH_INDEX_VERSION)
-    {
-        enrich(&db, book).await?;
+        enrich(&db, book, installed).await?;
     }
     Ok(())
 }
@@ -751,10 +751,31 @@ pub(crate) async fn choose_position(book: &str) -> Result<()> {
     }
     Ok(())
 }
-async fn enrich(db: &Library, id: &str) -> Result<()> {
-    let mut book = crate::epub::open_saved(id)
-        .await
-        .map_err(|_| Error::Integrity)?;
+async fn enrich(
+    db: &Library,
+    id: &str,
+    verified: Option<crate::shelf::VerifiedFile>,
+) -> Result<()> {
+    let root = books_directory()?;
+    let edition = id.to_owned();
+    let mut book = crate::covers::background(move || -> Result<_> {
+        // A concurrent download can finish before we acquire the transfer lock.
+        let verified = match verified {
+            Some(file) => file,
+            None => crate::shelf::VerifiedFile::open(
+                &crate::shelf::path(&root, &edition).map_err(io)?,
+                &edition,
+            )
+            .map_err(io)?
+            .ok_or(Error::Integrity)?,
+        };
+        let book = crate::epub::parse_verified_file(verified.file, edition)
+            .map_err(|_| Error::Integrity)?;
+        crate::covers::saved::prepare(&root, &book, verified.stamp);
+        Ok(book)
+    })
+    .await
+    .map_err(|_| Error::Integrity)??;
     if let Some(cover) = &book.cover {
         let data = book.resource(cover).map_err(|_| Error::Integrity)?;
         let path = format!("books/{id}.cover");

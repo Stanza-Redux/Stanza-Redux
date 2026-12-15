@@ -18,10 +18,35 @@ day launch -p web-dom
 Open **Library** to import an EPUB. An empty library receives *Alice in Wonderland* once on first launch; deleting it does not restore it. In **Catalogs**, open a catalog, search or follow its categories, select a book, and download its EPUB. You can cancel while it downloads. Once the book is in your library, choose **Read** to open it.
 Downloaded books and reading positions remain available offline. **Reader preferences** include:
 General (appearance, language), Reading (typeface, text size, line spacing, justification,
-hyphenation, margins, paragraph spacing, columns), Reader theme (Light, Sepia, Dark, or custom
-paper and text colors) and Controls (status bar, left-edge tap). On the desktops it is the app
+hyphenation, margins, paragraph spacing, columns), Reader theme (including Follow App and custom paper and ink) and Controls (status bar, left-edge tap). On the desktops it is the app
 menu's Settings… window; every platform also lists it as a section. The reader's Aa sheet shows
 the Reading and Reader theme pages. **About** shows the version and build from `Day.toml`.
+Reader Theme also offers Paper, Quiet Gray, Sage, Solarized Light and Dark, Gruvbox Light and
+Dark, and Nord. With Typeface set to Theme default, each preset supplies its own font.
+Choosing a typeface explicitly keeps that font when you switch themes. Follow App tracks
+the app’s light or dark appearance while a book is open.
+
+**Reading line guide** is an optional switch under Reading in the reader’s Aa settings.
+The translucent band reaches almost to the edges of its column. On desktop it stays on the last
+line you hovered over until the pointer reaches another line.
+On a touchscreen, drag anywhere on the band to move it immediately. It glides along the lines
+just above your fingertip. Lift to leave it there. To select text or turn a page, start outside
+the band, or move the band away from the text first.
+A forward turn starts at the top of the new page and a backward turn starts at the bottom.
+
+The reader footer shows whole-book completion alongside the chapter position. It estimates
+each section’s share from its uncompressed spine document size. Time remaining appears after
+three representative forward turns and uses up to twelve recent spreads in the current reading
+session. Skips, very fast flips and long pauses are excluded.
+
+For read-along integrations, call `stanza.lineGuide.moveTo(selector, offset)` in the loaded
+chapter, or pass a DOM Range starting in a text node to `stanza.lineGuide.moveToRange(range)`.
+Offsets count UTF-16 code units across the selected element’s descendant text. Both return
+a boolean and turn to the target spread if needed. For another chapter, call
+`stanza.goToChapter(index)` and wait for `stanza.state().ready` first. The API respects the
+reader’s switch. `stanza.lineGuide.reset()` returns the guide to the first visible line.
+
+Use the navigation search in Library to search all books, or search within a book list.
 The library has native folders for Recents, Titles, Authors and Genres. Author and genre folders
 contain searchable book lists. Recents shows the 50 most recently opened books, ordered by the
 last successful open; importing alone does not add a book to this list. Phones use push navigation
@@ -40,7 +65,9 @@ Bookmarks use the reader's chapter/progression locator, so their page may shift 
 or window dimensions change. They do not record an exact text selection.
  Page buttons and arrow/Page Up/Page Down
 keys also work. Page turns slide; reduced-motion preferences disable the animation. Short or canceled
-swipes return to the current page. Two columns require a viewport at least 640 points wide.
+swipes return to the current page. Columns defaults to Auto. A tall, narrow reading area shows one page, and a wider,
+more square reading area can show two side by side. You can also choose one or two columns
+manually. Two columns require at least 640 CSS pixels of width.
 Desktop View → Full Screen uses the platform's full-screen window mode.
 
 Day and `day-piece-webview` resolve from crates.io. For local framework development,

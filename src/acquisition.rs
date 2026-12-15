@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Match catalog publications to library editions and manage a cancellable EPUB transfer.
 use crate::*;
+use sha2::{Digest, Sha256};
 
 pub type BookIndex = std::collections::HashMap<String, String>;
 
@@ -34,7 +35,10 @@ impl Download {
 /// Some OPDS acquisition URLs return a browser download page before the EPUB.
 /// Follow only its immediate, declarative navigation. Keep the stable catalog URL
 /// as the edition identity; the destination can contain a short-lived token.
-async fn fetch_epub(url: &str, app: App) -> Result<Vec<u8>, AppError> {
+async fn fetch_epub(
+    url: &str,
+    mut progress: impl FnMut(u64, Option<u64>),
+) -> Result<(Vec<u8>, String), AppError> {
     let client = http_client();
     let mut url = url.to_owned();
     let mut visited = Vec::new();
@@ -55,13 +59,19 @@ async fn fetch_epub(url: &str, app: App) -> Result<Vec<u8>, AppError> {
         if !mime.eq_ignore_ascii_case("text/html")
             && !mime.eq_ignore_ascii_case("application/xhtml+xml")
         {
-            return read_body(response, 64 * 1024 * 1024, Some(app)).await;
+            let mut hash = Sha256::new();
+            let bytes = read_body(response, 64 * 1024 * 1024, |chunk, received, total| {
+                hash.update(chunk);
+                progress(received, total);
+            })
+            .await?;
+            return Ok((bytes, hex::encode(hash.finalize())));
         }
         let base = response.url().to_owned();
         if visited.len() == 3 || visited.contains(&base) {
             return Err(AppError::new(res::str::download_web_page));
         }
-        let page = read_body(response, 512 * 1024, None).await?;
+        let page = read_body(response, 512 * 1024, |_, _, _| {}).await?;
         url = download_destination(&page, &base)
             .ok_or_else(|| AppError::new(res::str::download_web_page))?;
         visited.push(base);
@@ -126,6 +136,7 @@ impl App {
     pub async fn import_book(
         self,
         bytes: Vec<u8>,
+        received_id: Option<String>,
         catalog: &metadata::Metadata,
     ) -> Result<epub::Book, AppError> {
         let db = self
@@ -133,7 +144,8 @@ impl App {
             .get_untracked()
             .ok_or_else(|| AppError::new(res::str::database_unavailable))?;
         let (bytes, parsed) = covers::background(move || {
-            let parsed = epub::parse(&bytes);
+            let id = received_id.unwrap_or_else(|| sha256_hex(&bytes));
+            let parsed = epub::parse_hashed(&bytes, id);
             (bytes, parsed)
         })
         .await?;
@@ -170,14 +182,25 @@ impl App {
             importing: false,
         }));
         let task = day::task(async move {
-            let result = match fetch_epub(&link.url, self).await {
-                Ok(bytes) => {
+            let fetched = fetch_epub(&link.url, |received, total| {
+                self.download.update(|active| {
+                    if let Some(download) = active {
+                        download.received = received;
+                        download.total = total.or(download.total);
+                    }
+                })
+            })
+            .await;
+            let result = match fetched {
+                Ok((bytes, id)) => {
                     self.download.update(|active| {
                         if let Some(d) = active {
                             d.importing = true;
                         }
                     });
-                    self.import_book(bytes, &metadata).await.map(|_| ())
+                    self.import_book(bytes, Some(id), &metadata)
+                        .await
+                        .map(|_| ())
                 }
                 Err(e) => Err(e),
             };
@@ -328,6 +351,56 @@ mod tests {
             download_destination(page, "https://example.org/catalog/book.epub").as_deref(),
             Some("https://example.org/files/book.epub?token=test&edition=1")
         );
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn ingestion_hashes_only_the_final_epub_in_wire_order() {
+        use std::io::{BufRead, Write};
+        let expected = crate::content_restrictions::cover_fixture("urn:synthetic:transfer");
+        let fixture = expected.clone();
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let serve = std::thread::spawn(move || {
+            for redirect in [true, false] {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = std::io::BufReader::new(stream.try_clone().unwrap());
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    assert!(request.read_line(&mut line).unwrap() > 0);
+                    if line == "\r\n" {
+                        break;
+                    }
+                }
+                if redirect {
+                    let page = b"<head><meta http-equiv='refresh' content='0;url=/book'></head>";
+                    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",page.len()).unwrap();
+                    stream.write_all(page).unwrap();
+                } else {
+                    stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/epub+zip\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n").unwrap();
+                    for chunk in fixture.chunks(97) {
+                        write!(stream, "{:x}\r\n", chunk.len()).unwrap();
+                        stream.write_all(chunk).unwrap();
+                        stream.write_all(b"\r\n").unwrap();
+                    }
+                    stream.write_all(b"0\r\n\r\n").unwrap();
+                }
+            }
+        });
+        let mut received = 0;
+        let (bytes, id) = futures_lite::future::block_on(super::fetch_epub(
+            &format!("http://{address}/start"),
+            |count, _| {
+                assert!(count >= received);
+                received = count;
+            },
+        ))
+        .unwrap();
+        serve.join().unwrap();
+        assert_eq!(bytes, expected);
+        assert_eq!(received, bytes.len() as u64);
+        assert_eq!(crate::epub::parse(&expected).unwrap().id, id);
     }
 
     #[test]
