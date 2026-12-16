@@ -267,7 +267,7 @@ test('whole-book progress weights spine sizes and learns from recent forward tur
 for (const engine of [chromium, webkit]) test(engine.name() + ': reading guide, touch selection and book status', async () => {
   const server = createServer(async (req,res) => {
     const url = new URL(req.url,'http://localhost');
-    const files = ['index.html','styles.js','reader.js','line-guide.js','book-progress.js'];
+    const files = ['index.html','styles.js','reader.js','line-guide.js','scrolling.js','book-progress.js'];
     const name = url.pathname.slice(1) || 'index.html';
     if (!files.includes(name)) { res.writeHead(404).end(); return; }
     res.setHeader('Content-Type',name.endsWith('.js') ? 'text/javascript' : 'text/html');
@@ -385,4 +385,127 @@ for (const engine of [chromium, webkit]) test(engine.name() + ': reading guide, 
     assert.equal(await band.isVisible(),false);
     assert.equal(await page.evaluate(()=>stanza.lineGuide.moveTo('#r0')),false);
   } finally {await browser.close();await new Promise(resolve=>server.close(resolve));}
+});
+
+for (const engine of [chromium, webkit]) test(engine.name()+': continuous chapters, fixed guide and scrolling locators', async () => {
+  const server = createServer(async (req,res) => {
+    const name = new URL(req.url,'http://localhost').pathname.slice(1) || 'index.html';
+    try {
+      const data = await readFile(path.join(root,name));
+      res.setHeader('Content-Type', name.endsWith('.js')?'text/javascript':'text/html');
+      res.end(data);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise(r => server.listen(0,'127.0.0.1',r));
+  const browser = await engine.launch();
+  try {
+    const page = await browser.newPage({hasTouch:true,viewport:{width:820,height:680}});
+    const errors = [];
+    page.on('pageerror',error=>errors.push(String(error)));
+    await installResourceFixture(page);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    // Synthetic spine items have different heights and intentionally reuse the same ID.
+    const chapters=Array.from({length:24},(_,i)=>({path:i+'.html',title:'Chapter '+i,bytes:4000}));
+    const assets=Object.fromEntries(chapters.map(({path},i)=>[path,{mime:'text/html',data:Buffer.from(
+      '<body><h2>Section '+i+'</h2>'+(i===23?'<div id="cover" style="height:100vh"></div>':'')+Array.from({length:i===2?2:34},(_,n)=>
+        '<p id="p'+n+'">Line '+n+' in chapter '+i+'.</p>').join('')+'<a href="5.html#p8">Jump</a></body>'
+    ).toString('base64')}]));
+    await page.evaluate(data=>{
+      window.positions=[];window.savedFixture=data;
+      // Simulate a native WebView missing the iframe load notification while
+      // prefetching the next chapter. A complete document must still be adopted.
+      window.missedLoads=0;
+      document.addEventListener('load',e=>{
+        if(e.target.tagName==='IFRAME' && e.target.parentElement?.dataset.chapter==='2'){
+          ++window.missedLoads;e.stopImmediatePropagation();
+        }
+      },true);
+      window.addEventListener('click',e=>{
+        if(e.target.href?.startsWith('stanza://position'))positions.push(JSON.parse(new URL(e.target.href).searchParams.get('data')));
+      },true);
+      fixtureLoad(data,{columns:3,line_guide:true,size:20},{chapter:1,progress:.5},{locale:'en'});
+    },{chapters,assets,title:'Scrolling fixture',toc:[{title:'Fifth',path:'5.html#p8'}]});
+    const visibleChapter=(index)=>page.waitForFunction(i=>stanza.state().ready && stanza.state().chapter===i,index);
+    await visibleChapter(1);
+    const inspect=()=>page.evaluate(()=>{
+      const view=document.getElementById('scroll-book'),guide=document.getElementById('line-guide').getBoundingClientRect();
+      const lines=[];
+      for(const frame of view.querySelectorAll('iframe')){
+        const origin=frame.getBoundingClientRect().top;
+        for(const el of frame.contentDocument?.querySelectorAll('p,h2,a')||[]){
+          const r=frame.contentDocument.createRange();r.selectNodeContents(el);
+          for(const box of r.getClientRects())lines.push(origin+box.top+box.height/2);
+        }
+      }
+      return {top:view.scrollTop,guide:guide.top+guide.height/2,nearest:Math.min(...lines.map(y=>Math.abs(y-innerHeight/2))),
+        count:view.querySelectorAll('iframe').length,position:positions.at(-1)};
+    });
+    // A real wheel over the chapter must drive the enclosing native scrolling surface.
+    const before=await inspect();assert.ok(Math.abs(before.guide-340)<.5);assert.ok(before.count<10);
+    await page.mouse.move(350,300);await page.mouse.wheel(0,143);
+    await page.waitForFunction(top=>document.querySelector('#scroll-book').scrollTop>top+50,before.top);
+    await page.waitForTimeout(450);
+    const after=await inspect();assert.ok(Math.abs(after.guide-340)<.5);assert.ok(after.nearest<1.5,JSON.stringify(after));
+
+    if (engine===chromium) {
+      const input=await page.context().newCDPSession(page);
+      await input.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:360,y:340}]});
+      for (const y of [328,312,296,282,268]) {
+        await input.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:360,y}]});
+        await page.waitForTimeout(40);
+      }
+      await input.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+      await page.waitForTimeout(500);
+      const touch=await inspect();
+      assert.ok(touch.top>after.top+25 && touch.nearest<1.5,'touch starting on the center guide must scroll and snap');
+    }
+
+    // The guide can center an exact text range and the wheel continues across the seam.
+    assert.equal(await page.evaluate(()=>stanza.lineGuide.moveTo('#p33')),true);
+    await page.waitForTimeout(250);
+    const seam=await page.evaluate(()=>{
+      const left=document.querySelector('[data-chapter="1"] iframe'),right=document.querySelector('[data-chapter="2"] iframe');
+      return [left.getBoundingClientRect().bottom,right.getBoundingClientRect().top,innerHeight];
+    });
+    assert.ok(seam[0]>0&&seam[0]<seam[2]);assert.ok(Math.abs(seam[0]-seam[1])<1);
+    await page.mouse.wheel(0,140);await visibleChapter(2);
+    assert.ok(await page.evaluate(()=>missedLoads>0));
+    await page.mouse.wheel(0,-180);await visibleChapter(1);
+
+    await page.evaluate(()=>stanza.jump(0));await visibleChapter(5);
+    await page.waitForTimeout(400);
+    const anchorError=await page.evaluate(()=>{
+      const f=document.querySelector('[data-chapter="5"] iframe'),p=f.contentDocument.querySelector('#p8');
+      const range=p.ownerDocument.createRange();range.selectNodeContents(p);
+      const r=range.getBoundingClientRect();return Math.abs(f.getBoundingClientRect().top+r.top+r.height/2-innerHeight/2);
+    });
+    assert.ok(anchorError<2,'fragment did not settle on its line: '+anchorError);
+    const saved=(await inspect()).position;
+    assert.ok(saved.progress>0&&saved.progress<1);
+    await page.evaluate(pos=>fixtureLoad(savedFixture,{columns:3,line_guide:true,size:20},pos,{locale:'en'}),saved);
+    await visibleChapter(5);await page.waitForTimeout(300);
+    assert.ok(Math.abs((await inspect()).position.progress-saved.progress)<.02,'reopening restores the chapter position');
+    await page.setViewportSize({width:600,height:730});await page.waitForTimeout(400);
+    assert.ok(Math.abs((await inspect()).guide-365)<.5);
+    await page.setViewportSize({width:820,height:680});await page.waitForTimeout(400);
+    await page.evaluate(()=>stanza.configure({columns:1,size:20,line_guide:true}));await visibleChapter(5);
+    assert.equal(await page.locator('#scroll-book iframe').count(),0);
+    await page.evaluate(()=>stanza.configure({columns:3,size:20,line_guide:false}));await visibleChapter(5);
+    assert.equal(await page.locator('#line-guide').isVisible(),false);
+    await page.waitForTimeout(250);
+    const free=await inspect();
+    await page.mouse.wheel(0,47);await page.waitForTimeout(400);
+    assert.ok(Math.abs((await inspect()).top-free.top-47)<2,'guide off leaves native scrolling unsnapped');
+    await page.evaluate(()=>stanza.goToChapter(0));await visibleChapter(0);
+    await page.evaluate(()=>stanza.goToChapter(23));await visibleChapter(23);
+    const coverHeight = await page.locator('[data-chapter="23"] iframe').contentFrame().locator('#cover').evaluate(el=>el.offsetHeight);
+    assert.equal(coverHeight,680);
+    // Alice starts its chapter with white space closer to the preceding chapter's
+    // last line. On odd-height screens the chapter boundary also lands on a half pixel.
+    await page.setViewportSize({width:390,height:725});
+    await page.evaluate(data=>fixtureLoad(data,{columns:3,line_guide:true},{chapter:3},{locale:'en'}),book);
+    await visibleChapter(3);await page.waitForTimeout(450);
+    assert.equal(await page.evaluate(()=>stanza.state().chapter),3);
+    assert.deepEqual(errors,[]);
+  } finally { await browser.close();server.close(); }
 });

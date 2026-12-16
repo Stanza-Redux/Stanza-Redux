@@ -132,11 +132,12 @@ pref_enum! {
     }
 }
 pref_enum! {
-    /// Choose a spread from the reading viewport or request a fixed column count.
-    enum Columns {
+    /// The reading layout. Keep the existing stored values for paged modes.
+    enum ReadingMode {
         Auto = "auto",
         One = "1",
         Two = "2",
+        Scrolling = "scrolling",
     }
 }
 impl ReaderTheme {
@@ -168,7 +169,7 @@ static VERTICAL_MARGIN: Pref<f64> = Pref::new("stanza.vertical_margin", || 0.15)
 static PARAGRAPH_SPACING: Pref<f64> = Pref::new("stanza.paragraph_spacing", || 0.6);
 static FONT: Pref<ReaderFont> = Pref::new("stanza.font", || ReaderFont::Themed);
 static THEME: Pref<ReaderTheme> = Pref::new("stanza.theme", || ReaderTheme::FollowApp);
-static COLUMNS: Pref<Columns> = Pref::new("stanza.columns", || Columns::Auto);
+static READING_MODE: Pref<ReadingMode> = Pref::new("stanza.columns", || ReadingMode::Auto);
 static PAPER: Pref<String> = Pref::new("stanza.paper", || DEFAULT_PAPER.into());
 static INK: Pref<String> = Pref::new("stanza.ink", || DEFAULT_INK.into());
 static LINE_GUIDE: Pref<bool> = Pref::new("stanza.line_guide", || false);
@@ -232,7 +233,7 @@ fn reader_config() -> serde_json::Value {
         "paragraph_spacing": PARAGRAPH_SPACING.get(),
         "font": position(ReaderFont::ALL, &font),
         "theme": if preset.is_some() { position(ReaderTheme::ALL, &ReaderTheme::Custom) } else { position(ReaderTheme::ALL, &theme) },
-        "columns": match COLUMNS.get() { Columns::Auto => 0, Columns::One => 1, Columns::Two => 2 },
+        "columns": match READING_MODE.get() { ReadingMode::Auto => 0, ReadingMode::One => 1, ReadingMode::Two => 2, ReadingMode::Scrolling => 3 },
         "paper": paper,
         "ink": ink,
         "line_guide": LINE_GUIDE.get(),
@@ -294,7 +295,14 @@ fn install_preferences() -> Prefs {
             .row(rows::toggle(&HYPHENATION, res::str::hyphenation()).id(id!(reader_hyphenation))),
         Section::new()
             .row(rows::toggle(&LINE_GUIDE, res::str::line_guide()).id(id!(reader_line_guide)))
-            .footer(res::str::line_guide_hint()),
+            .footer(|| {
+                if READING_MODE.get() == ReadingMode::Scrolling {
+                    res::str::scrolling_guide_hint()
+                } else {
+                    res::str::line_guide_hint()
+                }
+                .format()
+            }),
         Section::new()
             .title(res::str::page_layout())
             .row(
@@ -317,18 +325,18 @@ fn install_preferences() -> Prefs {
             )
             .row(
                 rows::choice(
-                    &COLUMNS,
-                    res::str::columns(),
+                    &READING_MODE,
+                    res::str::reading_mode(),
                     [
-                        (Columns::Auto, res::str::column_auto()),
-                        (Columns::One, res::str::column_one()),
-                        (Columns::Two, res::str::column_two()),
+                        (ReadingMode::Auto, res::str::column_auto()),
+                        (ReadingMode::One, res::str::column_one()),
+                        (ReadingMode::Two, res::str::column_two()),
+                        (ReadingMode::Scrolling, res::str::mode_scrolling()),
                     ],
                 )
-                .segmented()
                 .id(id!(reader_columns)),
             )
-            .footer(res::str::columns_hint()),
+            .footer(res::str::reading_mode_hint()),
     ];
     let prefs = Preferences::new()
         // Wide enough for a slider, its value and a translated title on one line.

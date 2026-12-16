@@ -29,9 +29,51 @@ function reserveLastSpread(doc,width,count,rtl){
  end.style.cssText=`position:absolute!important;left:${rtl?width-count*width:count*width-1}px!important;top:0!important;width:1px!important;height:1px!important;margin:0!important;padding:0!important;border:0!important;pointer-events:none!important;`;
  doc.stanzaEnd=end;doc.documentElement.append(end);
 }
-let readingProgress=null, settingsVisible=false;
+let readingProgress=null, settingsVisible=false, flow=null, savedScroll=null, scrollPercent=-1;
+function chapterURL(entry) {
+ return new URL(entry.path.split('/').map(encodeURIComponent).join('/'),resourceRoot).href+(policyRevision?'?stanza_policy='+policyRevision:'');
+}
+function blocked() { return settingsVisible || !document.getElementById('contents-panel').hidden; }
+function scrollInsets() {
+ const [top,bottom] = chromeSize(), margin = innerHeight*(prefs.vertical_margin??.15);
+ return [Math.max(top,margin), Math.max(bottom,margin)];
+}
+function stopFlow() {
+ if (!flow) return;
+ flow.dispose(); flow=null; savedScroll=null; scrollPercent=-1;
+}
+function scrollPosition(pos, commit) {
+ if (ready && pos.ready && ((pos.chapter===chapter && pos.page===page+1) ||
+     (pos.chapter===chapter+1 && page===pages-1 && pos.page===0))) readingProgress?.advance(chapter,pages);
+ const display = Math.round(pos.progress*100);
+ const changed = !ready || pos.chapter!==chapter || pos.pages!==pages || pos.page!==page || display!==scrollPercent;
+ chapter=pos.chapter; page=pos.page; pages=pos.pages; ready=pos.ready;
+ if (!ready) return;
+ if (changed || commit) { positionChrome(); scrollPercent=display; }
+ readingClock();
+ if (commit && (savedScroll?.chapter!==chapter || savedScroll.progress!==pos.progress)) {
+  savedScroll={chapter,progress:pos.progress};
+  event('position',{...savedScroll,page,pages,title:book.chapters[chapter].title});
+ }
+}
+function showScrolling(index, progress, fragment) {
+ if (!flow) {
+  frame.hidden=true;
+  flow=createScrollingBook({chapters:book.chapters,url:chapterURL,
+   prepare(doc,entry) { prepareChapter(doc,entry,true); },
+   style:doc=>applyPrefs(doc,true),onPosition:scrollPosition,inset:scrollInsets,
+   onError:(entry,error)=>event('error',{path:entry.path,message:error.message||''}),
+   guided:()=>!!prefs.line_guide,blocked,guide:height=>guide.fixed(height),settled
+  });
+ }
+ document.getElementById('hint').hidden=true;
+ chapter=index; requestedProgress=progress; ready=false;
+ flow.seek(index,progress,fragment);
+ guide.fixed();
+}
 const guide=createLineGuide({
- reader:()=>({frame,ready,enabled:!!prefs.line_guide,rtl:!!book?.rtl}),
+ scrollReader:()=>flow,
+ reader:()=>({frame:flow?flow.activeFrame():frame,fontSize:prefs.size||20,ready,enabled:!!prefs.line_guide,rtl:!!book?.rtl}),
  revealSpread(x) {
   const width=frame.clientWidth, physical=x+frame.contentWindow.scrollX;
   const target=Math.max(0,Math.min(pages-1,Math.floor((book.rtl?width-physical:physical)/width)));
@@ -43,7 +85,10 @@ function readingClock(){
  if(ready && !document.hidden && !settingsVisible && document.getElementById('contents-panel').hidden)readingProgress?.start();
  else readingProgress?.pause();
 }
-document.addEventListener('visibilitychange',readingClock);
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden) flow?.flush();
+ readingClock();
+});
 function report(){positionChrome();guide.refresh();readingClock();event('position',{chapter,page,pages,title:book.chapters[chapter].title,progress:pages>1?page/(pages-1):0})}
 // '#rrggbb' as the 'r,g,b' list an rgba() over a custom property takes.
 function channels(hex){return [1,3,5].map(i=>parseInt(hex.slice(i,i+2),16)).join(',')}
@@ -65,22 +110,23 @@ function columnCount(mode, width, height) {
 }
 // The reading preferences as the chapter's own styles: written when a chapter loads, and again
 // in place when they change, so a change shows on the page without reloading the chapter.
-function applyPrefs(doc){
+function applyPrefs(doc,scrolling=false){
+ const width=scrolling?innerWidth:frame.clientWidth,height=scrolling?innerHeight:frame.clientHeight;
  const colors=settings(),root=document.documentElement.style;root.setProperty('--paper',colors.bg);root.setProperty('--ink',colors.fg);
  // The channels too: the chrome's tints are rgba() over them, which every WebKit draws, where
  // color-mix() left the toolbar and footer with no background before Safari 16.2.
  root.setProperty('--paper-rgb',channels(colors.bg));root.setProperty('--ink-rgb',channels(colors.fg));document.body.style.background=colors.bg;
- const cols=columnCount(prefs.columns,frame.clientWidth,frame.clientHeight),gap=Math.max(12,prefs.margin||24),font=FONTS[prefs.font||0]||FONTS[0];
+ const cols=scrolling?1:columnCount(prefs.columns,width,height),gap=Math.max(12,prefs.margin||24),font=FONTS[prefs.font||0]||FONTS[0];
  // An explicit column width: iOS 18's WebKit lays out no columns at all for a column-count of 1
  // with an auto width, so a chapter ran down past the page instead of across pages.
- const colWidth=Math.max(1,Math.floor((frame.clientWidth-gap*2-(cols-1)*gap*2)/cols));
+ const colWidth=Math.max(1,Math.floor((width-gap*2-(cols-1)*gap*2)/cols));
  // Fixed control-height guesses miss iOS safe areas and wrapped/localized chrome.
  // Measure even while controls are hidden: opacity/transform leave their layout size
  // intact, so revealing them never covers text or changes the current page.
  // The vertical margin is a share of the page's height above and below the text (0.25 leaves
  // the middle half; the bars cover what they overlap until hidden), never less than the safe areas.
  measuredChrome=chromeSize().join(',');
- const [safeTop,safeBottom]=safeArea(),vertical=Math.min(0.25,Math.max(0,prefs.vertical_margin??0.15)),margin=vertical*frame.clientHeight;
+ const [safeTop,safeBottom]=safeArea(),vertical=Math.min(0.25,Math.max(0,prefs.vertical_margin??0.15)),margin=vertical*height;
  measuredInsets=[safeTop,safeBottom].join(',');
  const topInset=Math.round(Math.max(safeTop,margin)),bottomInset=Math.round(Math.max(safeBottom,margin));
  doc.documentElement.style.cssText=`--USER__fontSize:${prefs.size||20}px;--USER__fontFamily:${font};--USER__fontOverride:readium-font-on;--USER__advancedSettings:readium-advanced-on;--USER__lineHeight:${prefs.line||1.6};--USER__colCount:${cols};--USER__textAlign:${prefs.justified?"justify":"start"};--USER__bodyHyphens:${prefs.hyphenation===false?"none":"auto"};--USER__backgroundColor:${colors.bg};--USER__textColor:${colors.fg};`;
@@ -90,8 +136,17 @@ function applyPrefs(doc){
  // that page: a phone ended the chapter on a nearly blank page. The chapter's last paragraph
  // keeps no space after it for the same reason: WebKit can push that margin, alone, into a new
  // column, and the chapter ended on a blank page.
+ if(scrolling) {
+  const root=doc.documentElement.style;
+  for(const [unit,extent] of [['h',height],['min',Math.min(width,height)],['max',Math.max(width,height)]]) {
+   root.setProperty('--stanza-v'+unit,extent/100+'px');
+  }
+ }
  if(!doc.stanzaPrefs){doc.stanzaPrefs=doc.createElement('style');doc.head.append(doc.stanzaPrefs)}
- doc.stanzaPrefs.textContent=`html:root{height:${frame.clientHeight}px!important;min-height:${frame.clientHeight}px!important;max-height:${frame.clientHeight}px!important;width:${frame.clientWidth}px!important;min-width:${frame.clientWidth}px!important;max-width:${frame.clientWidth}px!important;box-sizing:border-box!important;padding:${topInset}px ${gap}px ${bottomInset}px!important;margin:0!important;column-count:${cols}!important;column-gap:${gap*2}px!important;column-width:${colWidth}px!important;column-fill:auto!important;overflow:hidden!important;background:${colors.bg}!important;color:${colors.fg}!important}body{margin:0!important;padding:0!important;max-width:none!important;min-width:0!important;overflow-wrap:anywhere!important;font-family:${font}!important;font-size:${prefs.size||20}px!important;line-height:${prefs.line||1.6}!important;background:transparent!important;color:inherit!important}p{line-height:inherit!important;text-align:${prefs.justified?"justify":"start"}!important;hyphens:${prefs.hyphenation===false?"none":"auto"}!important;-webkit-hyphens:${prefs.hyphenation===false?"none":"auto"}!important;margin-block-end:${prefs.paragraph_spacing??0.6}em!important}body>:last-child,body>:last-child>:last-child,body>:last-child>:last-child>:last-child{margin-block-end:0!important}img,svg{max-width:100%!important;max-height:${Math.max(1,frame.clientHeight-topInset-bottomInset-(prefs.size||20)*(prefs.line||1.6))}px!important;object-fit:contain}a{color:inherit}*{animation:none!important;transition:none!important}`;
+ const geometry=scrolling
+  ? `height:auto!important;min-height:0!important;max-height:none!important;width:100%!important;padding:0 ${gap}px!important;columns:auto!important;overflow:hidden!important;`
+  : `height:${height}px!important;min-height:${height}px!important;max-height:${height}px!important;width:${width}px!important;min-width:${width}px!important;max-width:${width}px!important;box-sizing:border-box!important;padding:${topInset}px ${gap}px ${bottomInset}px!important;margin:0!important;column-count:${cols}!important;column-gap:${gap*2}px!important;column-width:${colWidth}px!important;column-fill:auto!important;overflow:hidden!important;`;
+ doc.stanzaPrefs.textContent=`html:root{${geometry}box-sizing:border-box!important;margin:0!important;background:${colors.bg}!important;color:${colors.fg}!important}body{${scrolling?'display:flow-root!important;height:auto!important;min-height:0!important;max-height:none!important;':''}margin:0!important;padding:0!important;max-width:none!important;min-width:0!important;overflow-wrap:anywhere!important;font-family:${font}!important;font-size:${prefs.size||20}px!important;line-height:${prefs.line||1.6}!important;background:transparent!important;color:inherit!important}p{line-height:inherit!important;text-align:${prefs.justified?"justify":"start"}!important;hyphens:${prefs.hyphenation===false?"none":"auto"}!important;-webkit-hyphens:${prefs.hyphenation===false?"none":"auto"}!important;margin-block-end:${prefs.paragraph_spacing??0.6}em!important}body>:last-child,body>:last-child>:last-child,body>:last-child>:last-child>:last-child{margin-block-end:0!important}img,svg{max-width:100%!important;max-height:${Math.max(1,height-topInset-bottomInset-(prefs.size||20)*(prefs.line||1.6))}px!important;object-fit:contain}${scrolling?'body::after{content:"";display:block;height:.65em}':''}a{color:inherit}*{animation:none!important;transition:none!important}`;
 }
 // Count the chapter's pages at the current styles and turn to the one at `progress` (or the
 // fragment's). A restyle measures again, so the previous last-spread marker goes first.
@@ -112,26 +167,36 @@ function restyle(){
  applyPrefs(d);settled(d,()=>paginate(n,progress));return true;
 }
 async function show(index,progress=0,fragment='',direction=0){
- if(!book)return;guide.suspend(true,direction<0);readingProgress?.pause();requestedProgress=progress;releaseChapterFocus(frame);cancelMotion();ready=false;loaded=null;document.getElementById('bookmark').disabled=true;document.getElementById('chapter-progress').disabled=true;
+ if(!book)return;
+ if(prefs.columns===3) {
+  readingProgress?.pause();cancelMotion();
+  if(!flow){++serial;guide.suspend(true);releaseChapterFocus(frame);releaseResources(frame);loaded=null;}
+  showScrolling(Math.max(0,Math.min(index,book.chapters.length-1)),progress,fragment);return;
+ }
+ stopFlow();guide.suspend(true,direction<0);readingProgress?.pause();requestedProgress=progress;releaseChapterFocus(frame);cancelMotion();ready=false;loaded=null;document.getElementById('bookmark').disabled=true;document.getElementById('chapter-progress').disabled=true;
  let outgoing=null;
  if(direction){outgoing=frame;outgoing.id='book-outgoing';outgoing.style.pointerEvents='none';frame=outgoing.cloneNode(false);frame.removeAttribute('src');frame.id='book';frame.style.pointerEvents='';frame.hidden=true;outgoing.after(frame)}else releaseResources(frame)
  // Some Android WebViews retain a zero initial vh while their native view grows.
  // Read the current viewport and assign pixels before laying out the nested document.
  frame.style.height=Math.max(1,innerHeight)+'px';frame.style.width=Math.max(1,innerWidth)+'px';document.body.style.height=Math.max(1,innerHeight)+'px';
  chapter=Math.max(0,Math.min(index,book.chapters.length-1));const entry=book.chapters[chapter];
- const n=++serial,target=new URL(entry.path.split('/').map(encodeURIComponent).join('/'),resourceRoot).href+(policyRevision?'?stanza_policy='+policyRevision:'');
+ const n=++serial,target=chapterURL(entry);
  frame.onload=()=>{if(n!==serial)return;
  try {
  const doc=frame.contentDocument;if(!doc?.body||doc.URL!==target)return;
- doc.documentElement.lang=book.language||'';
- const head=doc.head;
- const add=(content,first=false)=>{const el=doc.createElement('style');el.textContent=content;first?head.prepend(el):head.append(el)};
- add(FONT_FACES,true); add(window.stanzaCSS.before,true); if(!doc.querySelector('link[rel=stylesheet]'))add(window.stanzaCSS.default); add(window.stanzaCSS.after);
- applyPrefs(doc);loaded=doc;
- gestures(doc,entry);guide.track(doc);
+ prepareChapter(doc,entry,false);loaded=doc;
  settled(doc,()=>paginate(n,progress,fragment,outgoing,direction));
  }catch(error){if(n===serial)event('error',{path:entry.path,message:error.message||''});}
  };frame.hidden=false;document.getElementById('hint').hidden=true;frame.src=target;
+}
+function prepareChapter(doc,entry,scrolling){
+ doc.documentElement.lang=book.language||'';
+ if(scrolling)fixChapterViewport(doc);
+ const head=doc.head;
+ const add=(content,first=false)=>{const el=doc.createElement('style');el.textContent=content;first?head.prepend(el):head.append(el)};
+ add(FONT_FACES,true); add(window.stanzaCSS.before,true); if(!doc.querySelector('link[rel=stylesheet]'))add(window.stanzaCSS.default); add(window.stanzaCSS.after);
+ applyPrefs(doc,scrolling);
+ gestures(doc,entry,scrolling);if(!scrolling)guide.track(doc);
 }
 // WebKit requires sandbox allow-scripts even for parent-installed event listeners.
 // EPUB scripts and event attributes are removed; the document CSP denies every script source.
@@ -172,12 +237,12 @@ function renderContents(){
  document.getElementById('book-title').textContent=book.title;
  frame.title=book.title;filterContents();
 }
-function locator(){return {chapter,progress:pages>1?page/(pages-1):0}}
+function locator(){if(flow){const {chapter,progress}=flow.locator();return {chapter,progress}}return {chapter,progress:ready?(pages>1?page/(pages-1):0):requestedProgress}}
 function percent(value){return new Intl.NumberFormat(labels.locale,{style:'percent',maximumFractionDigits:0}).format(value)}
 function chapterPercent(value){return (labels.chapterPercent||'').replace('{percent}',percent(value))}
 function rememberPosition(){previousPosition=locator();document.getElementById('return-position').hidden=false}
 function jumpPosition(target){if(!ready||animating)return;rememberPosition();show(target.chapter,target.progress)}
-function currentBookmark(){return bookmarks.find(b=>b.chapter===chapter&&Math.round(b.progress*(pages-1))===page)}
+function currentBookmark(){if(flow){const pos=locator();const height=flow.activeFrame()?.offsetHeight||1;return bookmarks.find(b=>b.chapter===pos.chapter&&Math.abs(b.progress-pos.progress)*height<(prefs.size||20))}return bookmarks.find(b=>b.chapter===chapter&&Math.round(b.progress*(pages-1))===page)}
 function bookmarkChrome(){
  const button=document.getElementById('bookmark'),saved=currentBookmark();
  button.disabled=!ready;button.setAttribute('aria-pressed',String(Boolean(saved)));
@@ -210,14 +275,14 @@ function contentsMode(mode){
  document.getElementById('bookmarks-list').hidden=contents;filterContents();renderBookmarks();
 }
 function closeContents(reading=false){
- document.getElementById('contents-panel').hidden=true;frame.inert=false;guide.refresh();readingClock();
+ document.getElementById('contents-panel').hidden=true;document.getElementById('scroll-book').inert=false;frame.inert=false;guide.refresh();readingClock();
  for(const id of ['toolbar','footer'])document.getElementById(id).inert=!controls;
  (reading?document.body:document.getElementById('contents')).focus({preventScroll:true});
 }
 function positionChrome(){
  bookmarkChrome();
  if(readingProgress){
-  const {fraction,minutes}=readingProgress.estimate(chapter,page,pages);
+  const {fraction,minutes}=readingProgress.estimate(chapter,page,pages,flow?locator().progress:undefined);
   const displayed=fraction===1?1:Math.min(.99,fraction);
   document.getElementById('book-percent').textContent=(labels.bookPercent||'').replace('{percent}',percent(displayed));
   const number=new Intl.NumberFormat(labels.locale);
@@ -226,13 +291,13 @@ function positionChrome(){
    (labels.hoursLeft||'').replace('{hours}',number.format(Math.floor(minutes/60))).replace('{minutes}',number.format(minutes%60));
   document.getElementById('time-left').textContent=eta||'';
  }
- const slider=document.getElementById('chapter-progress'),value=pages>1?page/(pages-1):0;
- slider.disabled=!ready||pages<=1;slider.value=Math.round(value*1000);slider.setAttribute('aria-valuetext',chapterPercent(value));
+ const slider=document.getElementById('chapter-progress'),value=locator().progress;
+ slider.disabled=!ready||(!flow&&pages<=1);slider.value=Math.round(value*1000);slider.setAttribute('aria-valuetext',chapterPercent(value));
  document.getElementById('chapter-percent').textContent=percent(value);
  const chapterTitle=document.getElementById('chapter-title');chapterTitle.textContent=book.chapters[chapter].title;chapterTitle.title=chapterTitle.textContent;
  document.getElementById('reading-position').textContent=(labels.position||'').replace(/\{(chapter|chapters|page|pages)\}/g,(_,key)=>new Intl.NumberFormat(labels.locale).format({chapter:chapter+1,chapters:book.chapters.length,page:page+1,pages}[key]));
- document.getElementById('previous-page').disabled=chapter===0&&page===0;
- document.getElementById('next-page').disabled=chapter===book.chapters.length-1&&page===pages-1;
+ document.getElementById('previous-page').disabled=chapter===0&&(flow?value<=0:page===0);
+ document.getElementById('next-page').disabled=chapter===book.chapters.length-1&&(flow?value>=1:page===pages-1);
  document.querySelectorAll('#contents-list button').forEach(button=>button.setAttribute('aria-current',String(book.toc[Number(button.dataset.index)].path.split('#')[0]===book.chapters[chapter].path)));
 }
 function cancelMotion(){
@@ -258,6 +323,7 @@ function scrollPage(target,commit,keepGuide=false){
 }
 function turn(delta){
  if(!book||!ready||animating)return false;
+ if(flow){const [top,bottom]=scrollInsets();flow.by(delta*Math.max(1,innerHeight-top-bottom));return true}
  const next=page+delta;
  if(delta===1&&(next<pages||chapter+1<book.chapters.length))readingProgress?.advance(chapter,pages);
  if(next<0){if(chapter>0)show(chapter-1,1,'',-1);else scrollPage(page,false)}
@@ -280,17 +346,19 @@ function key(e){
  }
  if(/INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName)||e.target.isContentEditable||e.ctrlKey||e.metaKey||e.altKey)return;
  if(e.key==='Escape'){e.preventDefault();if(!controls){chrome(true)}else event('close');return}
- if((e.key==='Home'||e.key==='End')&&ready&&!animating){e.preventDefault();rememberPosition();scrollPage(e.key==='Home'?0:pages-1,true);return}
+ if((e.key==='Home'||e.key==='End')&&ready&&!animating){e.preventDefault();rememberPosition();if(flow)flow.seek(chapter,e.key==='Home'?0:1);else scrollPage(e.key==='Home'?0:pages-1,true);return}
+ if(flow&&(e.key==='ArrowDown'||e.key==='ArrowUp')){e.preventDefault();flow.by((e.key==='ArrowDown'?1:-1)*(prefs.size||20)*(prefs.line||1.6));return}
  let delta=0;if(e.key==='ArrowRight')delta=book?.rtl?-1:1;if(e.key==='ArrowLeft')delta=book?.rtl?1:-1;
  if(e.key==='PageDown'||e.key===' ')delta=e.shiftKey?-1:1;if(e.key==='PageUp')delta=-1;
  if(delta){e.preventDefault();turn(delta)}
 }
 
-function gestures(d,entry){
+function gestures(d,entry,scrolling){
  let pointer=null,suppressClickUntil=0;
  d.documentElement.style.touchAction='pan-y';
  const selected=()=>{const selection=d.getSelection();return Boolean(selection&&selection.rangeCount&&!selection.isCollapsed)};
  const restore=()=>{frame.style.transform='';scrollPage(page,false)};
+ if(!scrolling){
  d.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'||e.isPrimary===false||!ready||animating)return;
   pointer={id:e.pointerId,x:e.clientX,y:e.clientY,time:performance.now(),scroll:frame.contentWindow.scrollX,drag:false};
@@ -316,6 +384,7 @@ function gestures(d,entry){
   }else restore();
  });
  d.addEventListener('pointercancel',()=>{if(pointer?.drag){suppressClickUntil=performance.now()+450;restore()}pointer=null});
+ }
  d.addEventListener('click',e=>{
   if(performance.now()<suppressClickUntil){e.preventDefault();return}
   const a=e.target.closest?.('a[href]');
@@ -324,12 +393,13 @@ function gestures(d,entry){
    else if(/^https?:/.test(h))event('link',{url:h});return;
   }
   if(selected()||e.target.closest?.('button,input,textarea,select,audio,video'))return;
+  if(scrolling){chrome(!controls);return}
   const fraction=e.clientX/frame.clientWidth;
   // "Left tap advances" turns the left edge into a second forward zone for one-handed reading.
   if(fraction<.25)turn(prefs.left_tap_advances||book.rtl?1:-1);else if(fraction>.75)turn(book.rtl?-1:1);else chrome(!controls);
  });
  let wheelX=0,wheelY=0,wheelLast=0,wheelFired=false;
- d.addEventListener('wheel',e=>{
+ if(!scrolling)d.addEventListener('wheel',e=>{
   const now=performance.now();if(now-wheelLast>240){wheelX=0;wheelY=0;wheelFired=false}wheelLast=now;
   if(e.ctrlKey||e.metaKey||e.target.closest?.('input,textarea,select'))return;
   const scale=e.deltaMode===1?16:e.deltaMode===2?frame.clientWidth:1;
@@ -342,11 +412,11 @@ function gestures(d,entry){
  d.addEventListener('keydown',key);
 }
 document.addEventListener('keydown',key);
-document.getElementById('close-reader').onclick=()=>{++serial;releaseResources(frame);cancelMotion();event('close')};
-window.addEventListener('pagehide',()=>{guide.suspend(true);readingProgress?.pause();++serial;releaseResources(frame);cancelMotion()});
+document.getElementById('close-reader').onclick=()=>{flow?.flush();stopFlow();++serial;releaseResources(frame);cancelMotion();event('close')};
+window.addEventListener('pagehide',()=>{flow?.flush();stopFlow();guide.suspend(true);readingProgress?.pause();++serial;releaseResources(frame);cancelMotion()});
 document.getElementById('appearance').onclick=()=>event('settings');
 document.getElementById('contents').onclick=()=>{
- document.getElementById('contents-panel').hidden=false;frame.inert=true;guide.suspend();readingClock();
+ document.getElementById('contents-panel').hidden=false;document.getElementById('scroll-book').inert=true;frame.inert=true;guide.suspend();readingClock();
  for(const id of ['toolbar','footer'])document.getElementById(id).inert=true;
  contentsMode(panelMode);document.getElementById('contents-done').focus();
 };
@@ -356,17 +426,63 @@ document.getElementById('bookmarks-tab').onclick=()=>contentsMode('bookmarks');
 document.getElementById('contents-search').oninput=filterContents;
 document.getElementById('bookmark').onclick=()=>{if(!ready||animating)return;const saved=currentBookmark();event('bookmark',saved?{remove:saved.id}:locator())};
 document.getElementById('chapter-progress').oninput=e=>{const value=Number(e.target.value)/1000;document.getElementById('chapter-percent').textContent=percent(value);e.target.setAttribute('aria-valuetext',chapterPercent(value))};
-document.getElementById('chapter-progress').onchange=e=>{if(!ready||animating)return;rememberPosition();scrollPage(Math.round(Number(e.target.value)/1000*(pages-1)),true)};
+document.getElementById('chapter-progress').onchange=e=>{if(!ready||animating)return;rememberPosition();const p=Number(e.target.value)/1000;if(flow)flow.seek(chapter,p);else scrollPage(Math.round(p*(pages-1)),true)};
 document.getElementById('return-position').onclick=()=>{if(!previousPosition||!ready||animating)return;const target=previousPosition;previousPosition=null;document.getElementById('return-position').hidden=true;document.body.focus({preventScroll:true});show(target.chapter,target.progress)};
 document.getElementById('previous-page').onclick=()=>turn(-1);
 document.getElementById('next-page').onclick=()=>turn(1);
-window.stanza={lineGuide:guide.api,setSettingsVisible(visible){if(settingsVisible!==visible){settingsVisible=visible;readingClock()}},load(data,options,position,translations,savedBookmarks=[]){++serial;cancelMotion();releaseResources(frame);readerLabels(translations);chrome(true);book=data;readingProgress=createBookProgress(data.chapters);bookmarks=savedBookmarks;previousPosition=null;document.getElementById("return-position").hidden=true;renderBookmarks();prefs=options;renderContents();show(position?.chapter||0,position?.progress||0);return true},refreshContent(){++policyRevision;show(chapter,ready?(pages>1?page/(pages-1):0):requestedProgress);return true},goToChapter(index){show(index)},next(){return turn(1)},previous(){return turn(-1)},configure(options){prefs=options;if(!restyle())show(chapter,pages>1?page/(pages-1):0)},bookmarks(rows){bookmarks=rows;renderBookmarks()},jump(index){if(!ready||animating)return;const c=book.toc[index], [file,frag]=c.path.split('#');const i=book.chapters.findIndex(c=>c.path===file);if(i>=0){rememberPosition();show(i,0,frag||'')}},state(){return{ready,animating,controls,chapter,page,pages,width:frame.clientWidth,height:frame.clientHeight,title:book?.title,text:frame.contentDocument?.body?.innerText?.slice(0,100)}}};
+window.stanza = {
+ lineGuide:guide.api,
+ setSettingsVisible(visible) {
+  if (settingsVisible === visible) return;
+  if (visible) flow?.flush();
+  settingsVisible=visible; readingClock();
+ },
+ load(data,options,position,translations,savedBookmarks=[]) {
+  stopFlow(); ++serial; cancelMotion(); releaseResources(frame);
+  ready=false; readerLabels(translations); chrome(true);
+  book=data; prefs=options; readingProgress=createBookProgress(data.chapters);
+  bookmarks=savedBookmarks; previousPosition=null; document.getElementById('return-position').hidden=true;
+  renderBookmarks(); renderContents(); show(position?.chapter||0,position?.progress||0);
+  return true;
+ },
+ refreshContent() {
+  const pos=locator();
+  stopFlow(); ++policyRevision; show(pos.chapter,pos.progress);
+  return true;
+ },
+ goToChapter(index) { show(index); },
+ next() { return turn(1); },
+ previous() { return turn(-1); },
+ configure(options) {
+  const pos=locator();
+  prefs=options;
+  if (flow && prefs.columns===3) {
+   flow.restyle(pos.chapter,pos.progress);
+   guide.refresh();
+  } else if (flow || prefs.columns===3 || !restyle()) {
+   show(pos.chapter,pos.progress);
+  }
+ },
+ bookmarks(rows) { bookmarks=rows; renderBookmarks(); },
+ jump(index) {
+  if (!ready || animating) return;
+  const [file,fragment]=book.toc[index].path.split('#');
+  const target=book.chapters.findIndex(c=>c.path===file);
+  if (target>=0) { rememberPosition(); show(target,0,fragment); }
+ },
+ state() {
+  const current=flow?flow.activeFrame():frame;
+  return {ready,animating,controls,chapter,page,pages,width:innerWidth,height:innerHeight,
+   title:book?.title,text:current?.contentDocument?.body?.innerText?.slice(0,100)};
+ }
+};
 let resizing;
 // A native re-layout can raise resize with nothing changed (the window and chrome still measure as at
 // the last pagination): skip, so a page turn in flight is not cancelled. Otherwise restyle the loaded
 // chapter in place, as a settings change does; only a chapter still loading loads afresh.
 function reflow(){clearTimeout(resizing);resizing=setTimeout(()=>{
  if(!book)return;
+ if(flow){const pos=locator();flow.restyle(pos.chapter,pos.progress);guide.refresh();return}
  const w=Math.max(1,innerWidth)+'px',h=Math.max(1,innerHeight)+'px';
  if(frame.style.width===w&&frame.style.height===h&&safeArea().join(',')===measuredInsets){
   measuredChrome=chromeSize().join(',');guide.reposition();return;

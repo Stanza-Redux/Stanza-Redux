@@ -10,7 +10,7 @@ flow:
   - tap: { id: open_local_book }
   - wait_for: { id: book_webview, timeout_secs: 30 }
   - web_eval: { id: book_webview, script: 'String(stanza.state().ready)', text: 'true', timeout_secs: 40 }
-  - web_eval: { id: book_webview, script: 'stanza.goToChapter(0);true', text: 'true' }
+  - web_eval: { id: book_webview, script: 'stanza.configure({columns:1});stanza.goToChapter(0);true', text: 'true' }
   - web_eval: { id: book_webview, script: 'String(stanza.state().ready&&stanza.state().chapter===0)', text: 'true', timeout_secs: 40 }
   # The bundled Alice cover uses SVG's relative xlink:href. Probe that exact URL;
   # neither the publication attribute nor the section document may use a blob URL.
@@ -26,5 +26,23 @@ flow:
   - web_eval: { id: book_webview, script: 'String(stanza.state().ready&&stanza.state().chapter===4)', text: 'true', timeout_secs: 40 }
   - web_eval: { id: book_webview, script: 'stanza.configure({size:24,columns:2});true', text: 'true' }
   - web_eval: { id: book_webview, script: 'String(stanza.state().ready&&stanza.state().chapter===4&&stanza.state().pages>0)', text: 'true', timeout_secs: 40 }
+  # A native WebView can have a zero CSS viewport even when the host is fully sized.
+  - web_eval: { id: book_webview, script: 'stanza.configure({columns:3,line_guide:true});true', text: 'true' }
+  - web_eval:
+      id: book_webview
+      script: "String(stanza.state().ready && document.getElementById('scroll-book').clientHeight>0 && Math.abs(document.getElementById('scroll-book').clientHeight-innerHeight)<2)"
+      text: 'true'
+      timeout_secs: 40
+  - web_eval: { id: book_webview, script: 'stanza.goToChapter(3);true', text: 'true' }
+  - web_eval: { id: book_webview, script: 'String(stanza.state().ready && stanza.state().chapter===3)', text: 'true', timeout_secs: 40 }
+  - web_eval:
+      id: book_webview
+      script: "(()=>{const v=document.getElementById('scroll-book');v.scrollTop=v.children[4].offsetTop-innerHeight/2+80;return true})()"
+      text: 'true'
+  - web_eval:
+      id: book_webview
+      script: "(()=>{const g=document.getElementById('line-guide').getBoundingClientRect();return stanza.state().ready && stanza.state().chapter===4 && g.height>0 && Math.abs(g.top+g.height/2-innerHeight/2)<1})()"
+      text: 'true'
+      timeout_secs: 40
   - web_eval: { id: book_webview, script: "setTimeout(()=>document.getElementById('close-reader').click(),300);true", text: 'true' }
   - assert_missing: { id: book_webview }

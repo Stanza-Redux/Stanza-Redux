@@ -16,9 +16,9 @@ function createBookProgress(chapters, now = Date.now) {
   samples.push({seconds, bytes:weights[chapter] / pages});
   if (samples.length > 12) samples.shift();
  }
- function estimate(chapter, page, pages) {
-  const last = chapter === weights.length-1 && page === pages-1;
-  const read = last ? total : starts[chapter] + weights[chapter] * page / pages;
+ function estimate(chapter, page, pages, progress) {
+  const last = chapter === weights.length-1 && (progress === undefined ? page === pages-1 : progress >= 1);
+  const read = last ? total : starts[chapter] + weights[chapter] * (progress ?? page / pages);
   const fraction = read / total;
   if (last) return {fraction, minutes:0};
   if (samples.length < 3) return {fraction, minutes:null};
@@ -33,5 +33,5 @@ function createBookProgress(chapters, now = Date.now) {
   const minutes = count < 3 ? null : Math.max(1, Math.ceil((total-read) * elapsed / bytes / 60));
   return {fraction, minutes};
  }
- return {advance, estimate, start() { since = now(); }, pause() { since = null; }};
+ return {advance, estimate, start() { since ??= now(); }, pause() { since = null; }};
 }

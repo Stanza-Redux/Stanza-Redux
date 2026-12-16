@@ -18,7 +18,7 @@ day launch -p web-dom
 Open **Library** to import an EPUB. An empty library receives *Alice in Wonderland* once on first launch; deleting it does not restore it. In **Catalogs**, open a catalog, search or follow its categories, select a book, and download its EPUB. You can cancel while it downloads. Once the book is in your library, choose **Read** to open it.
 Downloaded books and reading positions remain available offline. **Reader preferences** include:
 General (appearance, language), Reading (typeface, text size, line spacing, justification,
-hyphenation, margins, paragraph spacing, columns), Reader theme (including Default and custom paper and ink) and Controls (status bar, left-edge tap). On the desktops it is the app
+hyphenation, margins, paragraph spacing, reading mode), Reader theme (including Default and custom paper and ink) and Controls (status bar, left-edge tap). On the desktops it is the app
 menu's Settings… window; every platform also lists it as a section. The reader's Aa sheet opens the Reading form, with Theme above Typeface.
 The paper and text color controls appear when Custom is selected. **About** shows the version and build from `Day.toml`.
 Reader Theme also offers Paper, Quiet Gray, Sage, Solarized Light and Dark, Gruvbox Light and
@@ -27,9 +27,9 @@ Choosing a typeface explicitly keeps that font when you switch themes. Default t
 the app’s light or dark appearance while a book is open.
 
 **Reading line guide** is an optional switch under Reading in the reader’s Aa settings.
-The translucent band reaches almost to the edges of its column. On desktop it stays on the last
+The translucent band reaches almost to the edges of its column. In paged modes on desktop it stays on the last
 line you hovered over until the pointer reaches another line.
-On a touchscreen, drag anywhere on the band to move it immediately. It glides along the lines
+In paged modes on a touchscreen, drag anywhere on the band to move it immediately. It glides along the lines
 just above your fingertip. Lift to leave it there. To select text or turn a page, start outside
 the band, or move the band away from the text first.
 A forward turn starts at the top of the new page and a backward turn starts at the bottom.
@@ -42,9 +42,9 @@ session. Skips, very fast flips and long pauses are excluded.
 For read-along integrations, call `stanza.lineGuide.moveTo(selector, offset)` in the loaded
 chapter, or pass a DOM Range starting in a text node to `stanza.lineGuide.moveToRange(range)`.
 Offsets count UTF-16 code units across the selected element’s descendant text. Both return
-a boolean and turn to the target spread if needed. For another chapter, call
+a boolean and reveal the target text. In Scrolling mode they center its line under the guide. For another chapter, call
 `stanza.goToChapter(index)` and wait for `stanza.state().ready` first. The API respects the
-reader’s switch. `stanza.lineGuide.reset()` returns the guide to the first visible line.
+reader’s switch. In paged modes, `stanza.lineGuide.reset()` returns the guide to the first visible line.
 
 Use the navigation search in Library to search all books, or search within a book list.
 The library has native folders for Recents, Titles, Authors and Genres. Author and genre folders
@@ -53,7 +53,7 @@ last successful open; importing alone does not add a book to this list. Phones u
 above the bottom tabs. AppKit uses a sidebar, a library browser column and a persistent book-detail
 pane. Local and catalog books share the same overview, with Open or Download as the primary action.
 Opening a book presents the reader over the navigation.
-Tap either edge or swipe horizontally to turn pages; tap the middle to show or hide the controls.
+In paged modes, tap either edge or swipe horizontally to turn pages; tap the middle to show or hide the controls.
 The toolbar offers Library, Contents, a bookmark toggle and Aa (reader settings).
 Contents includes chapter search and a Bookmarks tab. Bookmarks are stored per book in the
 Day database, ordered by reading position, and removed with the book. The list follows a
@@ -65,9 +65,12 @@ Bookmarks use the reader's chapter/progression locator, so their page may shift 
 or window dimensions change. They do not record an exact text selection.
  Page buttons and arrow/Page Up/Page Down
 keys also work. Page turns slide; reduced-motion preferences disable the animation. Short or canceled
-swipes return to the current page. Columns defaults to Auto. A tall, narrow reading area shows one page, and a wider,
-more square reading area can show two side by side. You can also choose one or two columns
-manually. Two columns require at least 640 CSS pixels of width.
+swipes return to the current page.
+**Mode** defaults to **Auto**, which fits one or two columns to the reading area.
+**Single-Column** and **Double-Column** select a paged layout. Two columns require at least
+640 CSS pixels of width. **Scrolling** puts the chapters in one continuous vertical column.
+Scroll with a finger, mouse wheel, trackpad, or keyboard. When the reading guide is on,
+it stays at the center of the screen and the nearest line settles under it after scrolling.
 Desktop View → Full Screen uses the platform's full-screen window mode.
 
 Day and `day-piece-webview` resolve from crates.io. For local framework development,

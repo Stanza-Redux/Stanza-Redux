@@ -1,7 +1,43 @@
 // SPDX-License-Identifier: CC-BY-SA-4.0
+// Reject whole offscreen subtrees before measuring individual text nodes.
+// A range returns a rectangle for each wrapped line or bidi/inline fragment.
+function visibleReadingLines(doc, width, height, rtl, top = 0) {
+ const two = getComputedStyle(doc.documentElement).columnCount === '2';
+ const visible = r => r.right > 0 && r.left < width && r.bottom > top && r.top < top + height;
+ const nodes = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+  acceptNode(node) {
+   if (node.nodeType === Node.TEXT_NODE)
+    return /\S/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+   if (node.matches('script,style,svg,textarea,select')) return NodeFilter.FILTER_REJECT;
+   // display:contents has no box but its children may be visible.
+   const box = node.getBoundingClientRect();
+   return !box.width || visible(box) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
+  }
+ });
+ const range = doc.createRange(), rows = [];
+ for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+  range.selectNodeContents(node);
+  for (const rect of range.getClientRects()) {
+   if (rect.width < 1 || rect.height < 1 || !visible(rect)) continue;
+   const column = two && (rect.left + rect.right) / 2 >= width / 2 ? 1 : 0;
+   const row = rows.find(line => line.column === column &&
+    Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) >
+     Math.min(line.bottom - line.top, rect.height) * 0.55);
+   if (row) {
+    row.top = Math.min(row.top, rect.top);
+    row.bottom = Math.max(row.bottom, rect.bottom);
+   } else {
+    rows.push({column, top:rect.top, bottom:rect.bottom,
+     sampleX:(rect.left + rect.right) / 2, sampleY:(rect.top + rect.bottom) / 2});
+   }
+  }
+ }
+ return rows.sort((a,b) => (rtl ? b.column - a.column : a.column - b.column) || a.top - b.top);
+}
+
 // Keep the shell overlay transparent to mouse hit-testing. In the chapter, route
 // touches by their starting position against the band's animated screen rectangle.
-function createLineGuide({reader, revealSpread}) {
+function createLineGuide({reader, revealSpread, scrollReader}) {
  const band = document.getElementById('line-guide');
  let landAtEnd = false;
  let lines = [], current = null, anchor = null, gesture = null, hover = null, raf = 0;
@@ -23,41 +59,6 @@ function createLineGuide({reader, revealSpread}) {
   if (forget) { anchor = null; landAtEnd = backward; }
  }
 
- // Reject whole offscreen subtrees before measuring individual text nodes.
- // A range returns a rectangle for each wrapped line or bidi/inline fragment.
- function visibleLines(doc, width, height, rtl) {
-  const two = getComputedStyle(doc.documentElement).columnCount === '2';
-  const visible = r => r.right > 0 && r.left < width && r.bottom > 0 && r.top < height;
-  const nodes = doc.createTreeWalker(doc.body, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
-   acceptNode(node) {
-    if (node.nodeType === Node.TEXT_NODE)
-     return /\S/.test(node.data) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
-    if (node.matches('script,style,svg,textarea,select')) return NodeFilter.FILTER_REJECT;
-    // display:contents has no box but its children may be visible.
-    const box = node.getBoundingClientRect();
-    return !box.width || visible(box) ? NodeFilter.FILTER_SKIP : NodeFilter.FILTER_REJECT;
-   }
-  });
-  const range = doc.createRange(), rows = [];
-  for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
-   range.selectNodeContents(node);
-   for (const rect of range.getClientRects()) {
-    if (rect.width < 1 || rect.height < 1 || !visible(rect)) continue;
-    const column = two && (rect.left + rect.right) / 2 >= width / 2 ? 1 : 0;
-    const row = rows.find(line => line.column === column &&
-     Math.min(line.bottom, rect.bottom) - Math.max(line.top, rect.top) >
-      Math.min(line.bottom - line.top, rect.height) * 0.55);
-    if (row) {
-     row.top = Math.min(row.top, rect.top);
-     row.bottom = Math.max(row.bottom, rect.bottom);
-    } else {
-     rows.push({column, top:rect.top, bottom:rect.bottom,
-      sampleX:(rect.left + rect.right) / 2, sampleY:(rect.top + rect.bottom) / 2});
-    }
-   }
-  }
-  return rows.sort((a,b) => (rtl ? b.column - a.column : a.column - b.column) || a.top - b.top);
- }
  function near(x, y, snap) {
   const {frame} = reader();
   if (!snap && (x<0 || x>=frame.clientWidth)) return null;
@@ -116,12 +117,22 @@ function createLineGuide({reader, revealSpread}) {
   const candidates = visible.length ? visible : lines;
   return candidates[landAtEnd ? candidates.length-1 : 0] || null;
  }
+ function fixed(height) {
+  if (!reader().enabled || !document.getElementById('contents-panel').hidden) { band.hidden = true; return; }
+  band.classList.remove('glide','held');
+  if (height) band.style.height = height+'px';
+  else if (band.hidden) band.style.height = (reader().fontSize*1.3)+'px';
+  band.style.width = Math.max(1,innerWidth-8)+'px';
+  band.style.transform = `translate(4px,calc(${innerHeight/2}px - 50%))`;
+  band.hidden = false;
+ }
  function refresh() {
+  if (scrollReader()) { fixed(); return; }
   const {frame, enabled, ready, rtl} = reader();
   suspend(!enabled);
   if (!ready || !enabled) return;
   const doc = frame.contentDocument;
-  lines = visibleLines(doc, frame.clientWidth, frame.clientHeight, rtl);
+  lines = visibleReadingLines(doc, frame.clientWidth, frame.clientHeight, rtl);
   const rect = anchor?.startContainer.ownerDocument === doc && anchor.getClientRects()[0];
   const row = rect && near((rect.left+rect.right)/2, (rect.top+rect.bottom)/2, false);
   if (!row) anchor = null;
@@ -213,6 +224,7 @@ function createLineGuide({reader, revealSpread}) {
   },capture);
  }
  function step(delta) {
+  if (scrollReader()) { scrollReader().centerLine(delta); return; }
   const index = Math.min(lines.length-1, Math.max(0, lines.indexOf(current) + delta));
   if (lines[index]) { paint(lines[index]); remember(lines[index]); }
  }
@@ -225,6 +237,7 @@ function createLineGuide({reader, revealSpread}) {
 
  function moveToRange(range) {
   const {frame, enabled, ready} = reader();
+  if (scrollReader()) return enabled && ready && scrollReader().centerRange(character(range));
   if (!enabled || !ready || range?.startContainer?.ownerDocument !== frame.contentDocument) return false;
   const target = character(range), rect = target?.getClientRects()[0];
   if (!rect?.width || !rect.height) return false;
@@ -237,7 +250,8 @@ function createLineGuide({reader, revealSpread}) {
  function moveTo(selector, offset = 0) {
   const {frame, enabled, ready} = reader();
   if (!ready || !enabled || !Number.isSafeInteger(offset) || offset < 0) return false;
-  const doc = frame.contentDocument;
+  const doc = frame?.contentDocument;
+  if (!doc) return false;
   let el;
   try { el = doc.body.querySelector(selector); } catch { return false; }
   if (selector === 'body') el = doc.body;
@@ -253,5 +267,5 @@ function createLineGuide({reader, revealSpread}) {
   }
   return false;
  }
- return {refresh, suspend, track, reposition() { if (!band.hidden) paint(current); }, api:{moveTo, moveToRange, reset() { anchor = null; landAtEnd = false; refresh(); }}};
+ return {refresh, fixed, suspend, track, reposition() { if (scrollReader()) fixed(); else if (!band.hidden) paint(current); }, api:{moveTo, moveToRange, reset() { anchor = null; landAtEnd = false; refresh(); }}};
 }
