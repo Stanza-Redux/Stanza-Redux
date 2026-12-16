@@ -31,7 +31,14 @@ flow:
   - web_eval: { id: book_webview, script: "setTimeout(()=>document.getElementById('appearance').click(),1000);true", text: "true" }
   - wait_for: { id: font_size }
   - set_value: { id: font_size, value: 26 }
+  # Changing to and from Custom keeps the current iPad settings sheet usable.
+  - select: { id: reader_theme, index: 12, only_on: [uikit] }
+  - wait_for: { id: paper_color, only_on: [uikit] }
+  - wait_for: { id: ink_color, only_on: [uikit] }
   - select: { id: reader_theme, index: 2 }
+  - assert_missing: { id: paper_color, only_on: [uikit] }
+  - assert_missing: { id: ink_color, only_on: [uikit] }
+  - wait_for: { id: reader_font, only_on: [uikit] }
   - select: { id: reader_columns, index: 2 }
   - screenshot: { name: settings }
   - tap: { id: reader_settings_done }

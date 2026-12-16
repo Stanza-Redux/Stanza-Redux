@@ -44,7 +44,7 @@ flow:
   - toggle: { id: reader_justified, value: true }
   - toggle: { id: reader_hyphenation, value: false }
   - screenshot: { name: reader-typography }
-  - scroll_to: { id: paragraph_spacing }
+  - scroll_to: { id: reader_settings_scroll, edge: bottom }
   - set_value: { id: paragraph_spacing, value: 1.2 }
   - screenshot: { name: reader-layout }
   - tap: { id: reader_settings_done }

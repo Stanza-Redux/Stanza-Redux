@@ -167,7 +167,7 @@ static MARGINS: Pref<f64> = Pref::new("stanza.margin", || 24.);
 static VERTICAL_MARGIN: Pref<f64> = Pref::new("stanza.vertical_margin", || 0.15);
 static PARAGRAPH_SPACING: Pref<f64> = Pref::new("stanza.paragraph_spacing", || 0.6);
 static FONT: Pref<ReaderFont> = Pref::new("stanza.font", || ReaderFont::Themed);
-static THEME: Pref<ReaderTheme> = Pref::new("stanza.theme", || ReaderTheme::Sepia);
+static THEME: Pref<ReaderTheme> = Pref::new("stanza.theme", || ReaderTheme::FollowApp);
 static COLUMNS: Pref<Columns> = Pref::new("stanza.columns", || Columns::Auto);
 static PAPER: Pref<String> = Pref::new("stanza.paper", || DEFAULT_PAPER.into());
 static INK: Pref<String> = Pref::new("stanza.ink", || DEFAULT_INK.into());
@@ -246,7 +246,7 @@ fn reader_config() -> serde_json::Value {
 /// Settings and About (docs/settings.md in day): Appearance and Language from Day's catalog, the
 /// reader settings as three groups, the app's name and version from Day.toml. On the desktops
 /// this adds the Settings… and About menu items and their windows; the Settings section shows
-/// the same pages everywhere, and the reader's sheet two of them.
+/// the same pages everywhere, and the reader's sheet opens the reading form.
 fn install_preferences() -> Prefs {
     let custom = Signal::global(THEME.get_untracked() == ReaderTheme::Custom);
     watch(
@@ -256,6 +256,80 @@ fn install_preferences() -> Prefs {
     let decimal = |v: f64| day::format_decimal(v, 1);
     let whole = |v: f64| day::format_decimal(v, 0);
     let percent = |v: f64| day::format_percent(v, 0);
+    let theme = theme_row();
+    let reading = [
+        Section::new()
+            .title(res::str::typography())
+            .row(
+                rows::choice(
+                    &FONT,
+                    res::str::font(),
+                    [
+                        (ReaderFont::Themed, res::str::font_theme_default()),
+                        (ReaderFont::Serif, res::str::serif()),
+                        (ReaderFont::Sans, res::str::sans()),
+                        (ReaderFont::Mono, res::str::mono()),
+                        (ReaderFont::Montserrat, res::str::font_montserrat()),
+                        (ReaderFont::NotoSans, res::str::font_noto_sans()),
+                        (ReaderFont::NotoSerif, res::str::font_noto_serif()),
+                        (ReaderFont::Literata, res::str::font_literata()),
+                        (ReaderFont::Atkinson, res::str::font_atkinson()),
+                    ],
+                )
+                .id(id!(reader_font)),
+            )
+            .row(
+                rows::slider(&FONT_SIZE, res::str::font_size(), 12.0..=40.0)
+                    .step(1.)
+                    .value_text(whole)
+                    .id(id!(font_size)),
+            )
+            .row(
+                rows::slider(&LINE_HEIGHT, res::str::line_height(), 1.0..=2.4)
+                    .step(0.1)
+                    .value_text(decimal)
+                    .id(id!(line_height)),
+            )
+            .row(rows::toggle(&JUSTIFIED, res::str::justified()).id(id!(reader_justified)))
+            .row(rows::toggle(&HYPHENATION, res::str::hyphenation()).id(id!(reader_hyphenation))),
+        Section::new()
+            .row(rows::toggle(&LINE_GUIDE, res::str::line_guide()).id(id!(reader_line_guide)))
+            .footer(res::str::line_guide_hint()),
+        Section::new()
+            .title(res::str::page_layout())
+            .row(
+                rows::slider(&MARGINS, res::str::margins(), 8.0..=64.0)
+                    .step(2.)
+                    .value_text(whole)
+                    .id(id!(margins)),
+            )
+            .row(
+                rows::slider(&VERTICAL_MARGIN, res::str::vertical_margin(), 0.0..=0.25)
+                    .step(0.01)
+                    .value_text(percent)
+                    .id(id!(vertical_margin)),
+            )
+            .row(
+                rows::slider(&PARAGRAPH_SPACING, res::str::paragraph_spacing(), 0.0..=2.0)
+                    .step(0.1)
+                    .value_text(decimal)
+                    .id(id!(paragraph_spacing)),
+            )
+            .row(
+                rows::choice(
+                    &COLUMNS,
+                    res::str::columns(),
+                    [
+                        (Columns::Auto, res::str::column_auto()),
+                        (Columns::One, res::str::column_one()),
+                        (Columns::Two, res::str::column_two()),
+                    ],
+                )
+                .segmented()
+                .id(id!(reader_columns)),
+            )
+            .footer(res::str::columns_hint()),
+    ];
     let prefs = Preferences::new()
         // Wide enough for a slider, its value and a translated title on one line.
         .window_size(640., 760.)
@@ -269,120 +343,22 @@ fn install_preferences() -> Prefs {
         )
         .group(general_group(res::locales::ALL))
         .group(
-            // `reader`, not `reading`: that segment is the reader cover's route (`ReaderRoute`).
+            // Keep one scrolling form for the reader sheet, including its theme controls.
             Group::new("reader", res::str::settings_reading())
                 .icon(res::vectors::prefs_reading)
-                .section(
-                    Section::new()
-                        .title(res::str::typography())
-                        .row(
-                            rows::choice(
-                                &FONT,
-                                res::str::font(),
-                                [
-                                    (ReaderFont::Themed, res::str::font_theme_default()),
-                                    (ReaderFont::Serif, res::str::serif()),
-                                    (ReaderFont::Sans, res::str::sans()),
-                                    (ReaderFont::Mono, res::str::mono()),
-                                    (ReaderFont::Montserrat, res::str::font_montserrat()),
-                                    (ReaderFont::NotoSans, res::str::font_noto_sans()),
-                                    (ReaderFont::NotoSerif, res::str::font_noto_serif()),
-                                    (ReaderFont::Literata, res::str::font_literata()),
-                                    (ReaderFont::Atkinson, res::str::font_atkinson()),
-                                ],
-                            )
-                            .id(id!(reader_font)),
-                        )
-                        .row(
-                            rows::slider(&FONT_SIZE, res::str::font_size(), 12.0..=40.0)
-                                .step(1.)
-                                .value_text(whole)
-                                .id(id!(font_size)),
-                        )
-                        .row(
-                            rows::slider(&LINE_HEIGHT, res::str::line_height(), 1.0..=2.4)
-                                .step(0.1)
-                                .value_text(decimal)
-                                .id(id!(line_height)),
-                        )
-                        .row(
-                            rows::toggle(&JUSTIFIED, res::str::justified())
-                                .id(id!(reader_justified)),
-                        )
-                        .row(
-                            rows::toggle(&HYPHENATION, res::str::hyphenation())
-                                .id(id!(reader_hyphenation)),
-                        ),
-                )
-                .section(
-                    Section::new()
-                        .row(
-                            rows::toggle(&LINE_GUIDE, res::str::line_guide())
-                                .id(id!(reader_line_guide)),
-                        )
-                        .footer(res::str::line_guide_hint()),
-                )
-                .section(
-                    Section::new()
-                        .title(res::str::page_layout())
-                        .row(
-                            rows::slider(&MARGINS, res::str::margins(), 8.0..=64.0)
-                                .step(2.)
-                                .value_text(whole)
-                                .id(id!(margins)),
-                        )
-                        .row(
-                            rows::slider(&VERTICAL_MARGIN, res::str::vertical_margin(), 0.0..=0.25)
-                                .step(0.01)
-                                .value_text(percent)
-                                .id(id!(vertical_margin)),
-                        )
-                        .row(
-                            rows::slider(
-                                &PARAGRAPH_SPACING,
-                                res::str::paragraph_spacing(),
-                                0.0..=2.0,
-                            )
-                            .step(0.1)
-                            .value_text(decimal)
-                            .id(id!(paragraph_spacing)),
-                        )
-                        .row(
-                            rows::choice(
-                                &COLUMNS,
-                                res::str::columns(),
-                                [
-                                    (Columns::Auto, res::str::column_auto()),
-                                    (Columns::One, res::str::column_one()),
-                                    (Columns::Two, res::str::column_two()),
-                                ],
-                            )
-                            .segmented()
-                            .id(id!(reader_columns)),
-                        )
-                        .footer(res::str::columns_hint()),
-                ),
+                .row(theme.clone())
+                .sections_with(move || {
+                    custom_colors(custom)
+                        .into_iter()
+                        .chain(reading.iter().cloned())
+                        .collect()
+                }),
         )
         .group(
             Group::new("theme", res::str::settings_reader_theme())
                 .icon(res::vectors::prefs_theme)
-                .row(theme_row())
-                .section(
-                    Section::new()
-                        .row(color_row(
-                            &PAPER,
-                            || res::str::paper_color().format(),
-                            id!(paper_color),
-                            custom,
-                        ))
-                        .row(color_row(
-                            &INK,
-                            || res::str::ink_color().format(),
-                            id!(ink_color),
-                            custom,
-                        ))
-                        .footer(res::str::custom_hint()),
-                ),
+                .row(theme)
+                .sections_with(move || custom_colors(custom).into_iter().collect()),
         )
         .group(
             Group::new("controls", res::str::settings_controls())
@@ -412,11 +388,10 @@ fn theme_row() -> Row {
         &THEME,
         res::str::theme(),
         [
+            (ReaderTheme::FollowApp, res::str::theme_default()),
             (ReaderTheme::Light, res::str::light()),
-            (ReaderTheme::Sepia, res::str::sepia()),
             (ReaderTheme::Dark, res::str::dark()),
-            (ReaderTheme::Custom, res::str::custom()),
-            (ReaderTheme::FollowApp, res::str::theme_follow_app()),
+            (ReaderTheme::Sepia, res::str::sepia()),
             (ReaderTheme::Paper, res::str::theme_paper()),
             (ReaderTheme::Quiet, res::str::theme_quiet()),
             (ReaderTheme::Sage, res::str::theme_sage()),
@@ -428,19 +403,30 @@ fn theme_row() -> Row {
             (ReaderTheme::GruvboxLight, res::str::theme_gruvbox_light()),
             (ReaderTheme::GruvboxDark, res::str::theme_gruvbox_dark()),
             (ReaderTheme::Nord, res::str::theme_nord()),
+            (ReaderTheme::Custom, res::str::custom()),
         ],
     )
     .id(id!(reader_theme))
 }
 
-/// A color well bound to a `#rrggbb` setting. The well is offered under the Custom theme; a
-/// dimmed swatch stands in otherwise.
-fn color_row(
-    pref: &'static Pref<String>,
-    title: fn() -> String,
-    id: ElementId,
-    custom: Signal<bool>,
-) -> Row {
+fn custom_colors(custom: Signal<bool>) -> Option<Section> {
+    custom.get().then(|| {
+        Section::new()
+            .row(color_row(
+                &PAPER,
+                || res::str::paper_color().format(),
+                id!(paper_color),
+            ))
+            .row(color_row(
+                &INK,
+                || res::str::ink_color().format(),
+                id!(ink_color),
+            ))
+    })
+}
+
+/// A color well bound to a stored `#rrggbb` setting.
+fn color_row(pref: &'static Pref<String>, title: fn() -> String, id: ElementId) -> Row {
     rows::custom(move || {
         let id = id.clone();
         let parse = |hex: &str| Color::parse(hex).map(|c| Color::rgb(c.r, c.g, c.b));
@@ -466,35 +452,20 @@ fn color_row(
         );
         row((
             label(title).grow(Dimension::Width),
-            when(
-                move || custom.get(),
-                move || day::colorpicker::color_picker(color).id(id.clone()),
-            )
-            .otherwise(move || {
-                column(())
-                    .frame(28., 20.)
-                    .background(move || color.get())
-                    .corner_radius(6.)
-                    .opacity(0.4)
-            }),
+            day::colorpicker::color_picker(color).id(id),
         ))
         .spacing(Space::M)
         .height(48.)
     })
-    .enabled(custom)
 }
 
-/// The reader's settings sheet: the Reading and Reader theme groups, one above the other in one
-/// scroll.
+/// Keep a single settings table inside the sheet’s scroll view.
 fn reader_settings_sheet() -> Option<impl Piece> {
     PREFS.with(|p| {
         p.borrow().as_ref().map(|prefs| {
-            scroll(
-                column((prefs.group_body("reader"), prefs.group_body("theme")))
-                    .spacing(0.)
-                    .grow(Dimension::Width),
-            )
-            .grow(Dimension::Both)
+            scroll(prefs.group_body("reader"))
+                .id(id!(reader_settings_scroll))
+                .grow(Dimension::Both)
         })
     })
 }

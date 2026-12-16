@@ -18,12 +18,12 @@ day launch -p web-dom
 Open **Library** to import an EPUB. An empty library receives *Alice in Wonderland* once on first launch; deleting it does not restore it. In **Catalogs**, open a catalog, search or follow its categories, select a book, and download its EPUB. You can cancel while it downloads. Once the book is in your library, choose **Read** to open it.
 Downloaded books and reading positions remain available offline. **Reader preferences** include:
 General (appearance, language), Reading (typeface, text size, line spacing, justification,
-hyphenation, margins, paragraph spacing, columns), Reader theme (including Follow App and custom paper and ink) and Controls (status bar, left-edge tap). On the desktops it is the app
-menu's Settings… window; every platform also lists it as a section. The reader's Aa sheet shows
-the Reading and Reader theme pages. **About** shows the version and build from `Day.toml`.
+hyphenation, margins, paragraph spacing, columns), Reader theme (including Default and custom paper and ink) and Controls (status bar, left-edge tap). On the desktops it is the app
+menu's Settings… window; every platform also lists it as a section. The reader's Aa sheet opens the Reading form, with Theme above Typeface.
+The paper and text color controls appear when Custom is selected. **About** shows the version and build from `Day.toml`.
 Reader Theme also offers Paper, Quiet Gray, Sage, Solarized Light and Dark, Gruvbox Light and
 Dark, and Nord. With Typeface set to Theme default, each preset supplies its own font.
-Choosing a typeface explicitly keeps that font when you switch themes. Follow App tracks
+Choosing a typeface explicitly keeps that font when you switch themes. Default tracks
 the app’s light or dark appearance while a book is open.
 
 **Reading line guide** is an optional switch under Reading in the reader’s Aa settings.

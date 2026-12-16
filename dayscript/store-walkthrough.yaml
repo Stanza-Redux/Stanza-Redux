@@ -132,7 +132,7 @@ flow:
     id: reader_theme
 - select:
     id: reader_theme
-    index: 0
+    index: 1
 - scroll_to:
     id: margins
 - set_value:
@@ -426,7 +426,7 @@ flow:
     id: reader_theme
 - select:
     id: reader_theme
-    index: 1
+    index: 3
 - scroll_to:
     id: margins
 - set_value:
