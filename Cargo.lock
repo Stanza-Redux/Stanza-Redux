@@ -516,6 +516,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "day-part-speech"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3d72144f334775ef4ab321d3e18a275b26e59fe5d303d415c94375d183800541"
+dependencies = [
+ "day-bridge",
+ "day-build",
+ "day-platform-android",
+]
+
+[[package]]
 name = "day-persistence"
 version = "0.4.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3418,6 +3429,7 @@ dependencies = [
  "day-part-filesystem",
  "day-part-http",
  "day-part-keychain",
+ "day-part-speech",
  "day-persistence",
  "day-piece-appfair",
  "day-piece-settings",
