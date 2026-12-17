@@ -286,3 +286,8 @@ error_details = Technische Details: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = Ausgabe- und Dateidetails
+read_aloud_speed = Vorlesegeschwindigkeit
+read_aloud = Vorlesen
+pause_reading = Vorlesen pausieren
+resume_reading = Vorlesen fortsetzen
+speech_failed = Die Sprachausgabe konnte diesen Abschnitt nicht vorlesen.

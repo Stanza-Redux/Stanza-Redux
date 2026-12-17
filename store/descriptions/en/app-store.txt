@@ -1,0 +1,9 @@
+Stanza Redux is a free ebook reader for iPhone and iPad. Browse the shelves at Project Gutenberg, add a catalog you like, or open a book from Files. Downloaded books are available offline.
+
+• Choose a typeface, adjust the size of the print, and set the margins and line spacing. Read on a light, dark, or sepia page, or pick your own paper and ink colors.
+• Swipe to turn pages, read two pages side by side on iPad, or scroll through the whole book.
+• Slide the reading guide to the line you want to read. Tap Play to hear it aloud. The guide follows the voice and Stanza turns the pages.
+• Find books by title, author, or genre. Add bookmarks to passages you want to come back to.
+• See how far you’ve read and how much reading time is left. With sync enabled, your books, bookmarks, and reading position carry over to your other devices.
+
+No ads or subscriptions.

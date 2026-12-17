@@ -290,3 +290,8 @@ error_details = Технические сведения: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = Сведения об издании и файле
+read_aloud_speed = Скорость чтения вслух
+read_aloud = Читать вслух
+pause_reading = Приостановить чтение вслух
+resume_reading = Продолжить чтение вслух
+speech_failed = Синтезатор речи не смог прочитать этот отрывок.

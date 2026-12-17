@@ -35,9 +35,23 @@ the band, or move the band away from the text first.
 A forward turn starts at the top of the new page and a backward turn starts at the bottom.
 
 The reader footer shows whole-book completion alongside the chapter position. It estimates
-each section’s share from its uncompressed spine document size. Time remaining appears after
-three representative forward turns and uses up to twelve recent spreads in the current reading
-session. Skips, very fast flips and long pauses are excluded.
+each section’s share from its uncompressed spine document size. Time remaining appears on the first page using a rough pace of 1,800 bytes of chapter
+text and markup per minute. The first representative forward turn refines that estimate.
+After three representative samples it uses the measured pace, keeping up to twelve recent
+spreads from the session. Automatic read-aloud turns also count. Skips, very fast flips
+and long pauses are excluded.
+
+The reader toolbar’s play button starts reading aloud at the current position. Pause keeps your
+place. During playback the reading line guide follows the voice, including when the guide is
+normally switched off. Moving the guide while paused makes Play start at the first word on
+the highlighted line. In paginated mode you can grab the guide during playback. The voice
+pauses while you drag and continues from the selected line when you release it.
+Stanza turns spreads and advances across chapters, or centers each line in
+Scrolling mode. It uses the book’s language and honors language changes within a chapter when
+the speech engine supports them. Reader Settings includes **Read-aloud speed** with
+the rate-capable speech part. Choose 50% to 200% in steps of 25%. Stanza remembers the
+speed across books and restarts an active utterance at the last reported word when the
+speed changes. Completion-only voices restart the current line. Closing the reader stops playback.
 
 For read-along integrations, call `stanza.lineGuide.moveTo(selector, offset)` in the loaded
 chapter, or pass a DOM Range starting in a text node to `stanza.lineGuide.moveToRange(range)`.
@@ -428,7 +442,7 @@ The trusted reader shell exchanges JSON with the native UI through `day-piece-we
 ## Scope and platform limits
 
 - Public OPDS 1/2 feeds and direct EPUB acquisition are supported. Account/login flows, DRM,
-  loan fulfillment, payment, PDF/comic formats, fixed-layout EPUB, media overlays and speech
+  loan fulfillment, payment, PDF/comic formats, fixed-layout EPUB and prerecorded EPUB media overlays
   are not implemented. IDPF and Adobe embedded-font obfuscation are supported.
 - Reflowable EPUB 2/3 books may contain publisher CSS. Unusual scripting-dependent layouts,
   vertical writing and complex right-to-left layouts need further testing.
@@ -671,3 +685,17 @@ change, run `git day-lock refresh`, review and stage `Cargo.lock`, then run `git
 Committing or pushing requires the maintainer’s explicit permission.
 
 [Shared release policy and one-time hook setup](https://github.com/daybrite/actions/blob/v1/README.md#app-release-dependencies)
+
+### Testing speech and UIKit changes before publication
+
+The standard build uses the crates.io versions in Cargo.lock. The completion-only speech API
+reads one displayed line per request. A speech part with native range events can read whole
+sentences and follow the spoken word. To exercise those callbacks and the current iPad layout
+fixes during development, use the CLI from the matching Day checkout:
+
+```sh
+/path/to/day/target/debug/day launch --target ios-uikit --ios-device DEVICE \
+  --day-src /path/to/day --patch-local /path/to/day-part-speech
+```
+
+For Android use `--target android-material --android-device SERIAL` with the same overrides.

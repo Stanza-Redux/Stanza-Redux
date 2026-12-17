@@ -286,3 +286,8 @@ error_details = तकनीकी विवरण: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = संस्करण और फ़ाइल का विवरण
+read_aloud_speed = बोलकर पढ़ने की गति
+read_aloud = बोलकर पढ़ें
+pause_reading = बोलकर पढ़ना रोकें
+resume_reading = बोलकर पढ़ना जारी रखें
+speech_failed = वाक् इंजन इस अंश को नहीं पढ़ सका।

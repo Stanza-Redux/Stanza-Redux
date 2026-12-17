@@ -282,3 +282,8 @@ error_details = 기술 세부 정보: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = 판본 및 파일 세부 정보
+read_aloud_speed = 소리 내어 읽기 속도
+read_aloud = 소리 내어 읽기
+pause_reading = 읽어 주기 일시 정지
+resume_reading = 읽어 주기 계속
+speech_failed = 음성 엔진이 이 구절을 읽을 수 없습니다.

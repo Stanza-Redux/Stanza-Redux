@@ -31,7 +31,7 @@ function fixChapterViewport(doc) {
 // One native scroll surface; each spine item keeps its own document, URLs, CSS and CSP.
 // Distant chapters retain only their measured height. Grow a chapter above the reading
 // position without moving the text under the reader's finger.
-function createScrollingBook({chapters, url, prepare, style, onPosition, onError, guided, blocked, guide, inset, settled}) {
+function createScrollingBook({chapters, url, prepare, style, onPosition, onError, guided, blocked, guide, inset, settled, manualMove}) {
  const view = document.getElementById('scroll-book');
  view.hidden = false;
  // Native WebViews can retain a zero initial CSS viewport even after innerHeight
@@ -129,6 +129,8 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
    slot.doc = doc;
    slot.observer = new ResizeObserver(() => { if (slot.doc === doc) measure(slot); });
    slot.observer.observe(doc.body);
+   doc.addEventListener('touchmove', manualMove, {passive:true});
+   doc.addEventListener('wheel', manualMove, {passive:true});
    doc.addEventListener('touchstart', contact, {passive:true});
    doc.addEventListener('touchend', lift, {passive:true});
    doc.addEventListener('touchcancel', lift, {passive:true});
@@ -193,15 +195,13 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
    if (!doc) continue;
    const origin = box.offsetTop - top;
    for (const row of visibleReadingLines(doc,view.clientWidth,height,false,-origin)) {
-    result.push({center:origin+(row.top+row.bottom)/2, height:row.bottom-row.top+2});
+    result.push({row,chapter:i,center:origin+(row.top+row.bottom)/2, height:row.bottom-row.top+2});
    }
   }
   return result;
  }
- function centerLine(direction = 0, seek = false) {
-  if (!guided() || blocked() || pending || touching || disposed) return;
+ function nearestLine(direction) {
   const center = view.clientHeight/2;
-  if ([...mounted].some(slot => slot.doc?.getSelection()?.isCollapsed === false)) return;
   let best = null;
   // Whitespace at a section opening belongs to that section. Snapping into the
   // previous one would undo a contents jump or roll back a completed crossing.
@@ -211,6 +211,12 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
    if (direction && delta * direction < 2) continue;
    if (!best || Math.abs(delta) < Math.abs(best.center-center)) best = row;
   }
+  return best;
+ }
+ function centerLine(direction = 0, seek = false) {
+  if (!guided() || blocked() || pending || touching || disposed) return;
+  if ([...mounted].some(slot => slot.doc?.getSelection()?.isCollapsed === false)) return;
+  const center=view.clientHeight/2, best=nearestLine(direction);
   if (!best) return;
   guide(best.height);
   // An illustration or an intentional blank must remain scrollable in small increments.
@@ -248,29 +254,48 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
   for (const slot of mounted) if (slot.doc) { style(slot.doc); measure(slot); }
   seek(chapter,progress);
  }
- function centerRange(range) {
+ let lastSpeechTarget=null;
+ function centerRange(range,smooth=false) {
   const slot = slots.find(s => s.doc && s.doc === range?.startContainer.ownerDocument);
   if (!slot || !guided() || blocked()) return false;
   const rect = range.getClientRects()[0];
   if (!rect?.height) return false;
-  view.scrollTop = slot.box.offsetTop + rect.top + rect.height/2 - view.clientHeight/2;
+  const target=slot.box.offsetTop + rect.top + rect.height/2 - view.clientHeight/2;
+  if(smooth && lastSpeechTarget!==null && Math.abs(target-lastSpeechTarget)<1)return true;
+  lastSpeechTarget=smooth?target:null;
+  view.scrollTo({top:target,behavior:smooth&&!matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'});
   guide(rect.height+2);
   publish(true);
   return true;
  }
  padding();
  for (const slot of slots) nearby.observe(slot.box);
+ function scrollbarDown(e) {
+  if (e.pointerType==='mouse' && e.target===view) manualMove();
+ }
+ view.addEventListener('pointerdown',scrollbarDown);
+ view.addEventListener('touchmove',manualMove,{passive:true});
+ view.addEventListener('wheel',manualMove,{passive:true});
  view.addEventListener('scroll',schedule,{passive:true});
  view.addEventListener('touchstart',contact,{passive:true});
  view.addEventListener('touchend',lift,{passive:true});
  view.addEventListener('touchcancel',lift,{passive:true});
  return {seek,restyle,centerRange,centerLine,position,
+  readingPosition(){
+   const line=nearestLine(0);
+   return line ? {chapter:line.chapter,range:readingLineStart(line.row)} : null;
+  },
+  settleSpeech(){if(lastSpeechTarget!==null)view.scrollTo({top:lastSpeechTarget,behavior:'instant'});},
+  updatePadding(){const before=slots[0].box.offsetTop;padding();view.scrollTop+=slots[0].box.offsetTop-before;lastSpeechTarget=null;},
+  frameFor:i=>slots[i]?.measured?slots[i].frame:null,
   activeFrame:() => slots[position().chapter].frame,
   locator:() => pending || position(),
   by(pixels) { view.scrollBy({top:pixels,behavior:'auto'}); schedule(); },
   flush:() => publish(true),
   dispose() {
    disposed = true; nearby.disconnect(); clearTimeout(timer); cancelAnimationFrame(paint);
+   view.removeEventListener('pointerdown',scrollbarDown);
+   view.removeEventListener('touchmove',manualMove);view.removeEventListener('wheel',manualMove);
    view.removeEventListener('scroll',schedule); view.removeEventListener('touchstart',contact);
    view.removeEventListener('touchend',lift); view.removeEventListener('touchcancel',lift);
    for (const slot of mounted) unmount(slot);

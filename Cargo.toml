@@ -33,6 +33,7 @@ futures-channel = "0.3"
 day-piece-webview = "0.*"
 day-part-http = "0.*"
 day-piece-settings = "0.*"
+day-part-speech = "0.*"
 # The App Fair group every App Fair app carries in its settings.
 day-piece-appfair = "0.*"
 day-part-filesystem = "0.*"

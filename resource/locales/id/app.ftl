@@ -282,3 +282,8 @@ error_details = Detail teknis: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = Detail edisi dan berkas
+read_aloud_speed = Kecepatan baca nyaring
+read_aloud = Bacakan
+pause_reading = Jeda pembacaan
+resume_reading = Lanjutkan pembacaan
+speech_failed = Mesin suara tidak dapat membacakan bagian ini.

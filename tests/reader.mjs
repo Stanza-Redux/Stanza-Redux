@@ -251,8 +251,15 @@ test('whole-book progress weights spine sizes and learns from recent forward tur
   const read = seconds => { progress.start(); clock += seconds * 1000; progress.advance(0,10); };
   assert.equal(progress.estimate(1,0,10).fraction, .25);
   assert.equal(progress.estimate(0,0,10).fraction, 0);
-  for (const seconds of [1, 500, 120, 10, 10]) read(seconds);
-  assert.equal(progress.estimate(0,0,10).minutes, null);
+  assert.equal(progress.estimate(0,0,10).minutes, 3,'an estimate is available on the first spread');
+  for (const seconds of [1,500]) read(seconds);
+  assert.equal(progress.estimate(0,0,10).minutes, 3,'rapid flips and idle time do not change the pace');
+  read(10);
+  assert.equal(progress.estimate(0,0,10).minutes, 3); // 1/3 measured pace, rounded to minutes
+  read(10);
+  assert.equal(progress.estimate(0,0,10).minutes, 4);
+  read(120);
+  assert.equal(progress.estimate(0,0,10).minutes, 4,'a rejected sample keeps the provisional estimate');
   read(10);
   // The 120-second dwell is also rejected relative to this reader's median.
   assert.equal(progress.estimate(0,0,10).minutes, 7);
@@ -264,10 +271,31 @@ test('whole-book progress weights spine sizes and learns from recent forward tur
   assert.equal(progress.estimate(1,9,10).fraction, 1);
 });
 
+test('initial pace handles empty timing history, old chapter metadata and outliers', async () => {
+  const {runInNewContext}=await import('node:vm');
+  const make=runInNewContext((await readFile(root+'/book-progress.js','utf8'))+'\ncreateBookProgress');
+  let now=0;
+  const book=make([{bytes:18000}],()=>now);
+  assert.equal(book.estimate(0,0,10).minutes,10);
+  book.start();now+=30000;book.advance(0,10);
+  assert.equal(book.estimate(0,0,10).minutes,8,'one sample refines the starting pace');
+  const older=make([{},{}],()=>now);
+  assert.equal(older.estimate(0,0,4).minutes,null);
+  older.start();now+=15000;older.advance(0,4);
+  assert.equal(older.estimate(0,0,4).minutes,2,'one timed spread suffices without chapter sizes');
+  const partial=make([{bytes:1800},{}]);
+  assert.equal(partial.estimate(0,0,2).minutes,2);
+  const split=make([{bytes:18000}],()=>now);
+  for(const seconds of [4,4,180,180]){
+    split.start();now+=1000*seconds;split.advance(0,10);
+  }
+  assert.ok(Number.isFinite(split.estimate(0,0,10).minutes));
+});
+
 for (const engine of [chromium, webkit]) test(engine.name() + ': reading guide, touch selection and book status', async () => {
   const server = createServer(async (req,res) => {
     const url = new URL(req.url,'http://localhost');
-    const files = ['index.html','styles.js','reader.js','line-guide.js','scrolling.js','book-progress.js'];
+    const files = ['index.html','styles.js','reader.js','line-guide.js','scrolling.js','book-progress.js','read-aloud.js'];
     const name = url.pathname.slice(1) || 'index.html';
     if (!files.includes(name)) { res.writeHead(404).end(); return; }
     res.setHeader('Content-Type',name.endsWith('.js') ? 'text/javascript' : 'text/html');
@@ -289,7 +317,7 @@ for (const engine of [chromium, webkit]) test(engine.name() + ': reading guide, 
     await settled();
     const band=page.locator('#line-guide');
     assert.equal(await band.isVisible(),true);
-    assert.equal(await page.locator('#time-left').innerText(),'Learning fixture');
+    assert.equal(await page.locator('#time-left').innerText(),'Left 3');
     const points=await page.evaluate(()=>[...document.querySelector('#book').contentDocument.querySelectorAll('p')].map(p=>{
       const range=p.ownerDocument.createRange();range.selectNodeContents(p.firstChild);
       const r=range.getBoundingClientRect();return {id:p.id,x:r.left+r.width/2,y:r.top+r.height/2,top:r.top,bottom:r.bottom};
@@ -508,4 +536,219 @@ for (const engine of [chromium, webkit]) test(engine.name()+': continuous chapte
     assert.equal(await page.evaluate(()=>stanza.state().chapter),3);
     assert.deepEqual(errors,[]);
   } finally { await browser.close();server.close(); }
+});
+
+// The mock engine reports the same UTF-16 offsets as AVSpeechSynthesizer and Android TTS.
+for (const engine of [webkit,chromium]) test(engine.name()+': read-aloud follows native boundaries across lines, spreads and chapters', async () => {
+  const server=createServer(async (req,res)=>{
+    const name=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+    try {res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':'text/html');res.end(await readFile(path.join(root,name)));}
+    catch {res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await engine.launch();
+  let page;
+  try {
+    page=await browser.newPage({viewport:{width:880,height:510},reducedMotion:'reduce'});
+    await installResourceFixture(page);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.evaluate(()=>{
+      window.spoken=[];
+      window.addEventListener('click',e=>{
+        if(e.target.id==='event' && e.target.hostname==='speech')spoken.push(JSON.parse(new URL(e.target.href).searchParams.get('data')));
+      },true);
+    });
+    const chunks=Array.from({length:22},(_,i)=>'<p lang="fr">Passage '+i+' 😀 trans<em>parent</em> au soleil.</p>').join('');
+    const html=['<p hidden>silent</p>',chunks,'<p>Final.</p>'];
+    const chapters=html.map((_,i)=>({path:i+'.xhtml',title:String(i),bytes:100}));
+    const assets=Object.fromEntries(html.map((s,i)=>[chapters[i].path,{mime:'application/xhtml+xml',data:Buffer.from('<html><body>'+s+'</body></html>').toString('base64')}]));
+    for(const columns of [1,2,3]){
+      await page.evaluate(({columns,chapters,assets})=>{
+        spoken.length=0;fixtureLoad({chapters,toc:chapters,assets},{columns,size:23,margin:24,speech:'boundaries',line_guide:false},{},{locale:'en',readAloud:'Play',pauseSpeech:'Pause',resumeSpeech:'Resume'});
+      },{columns,chapters,assets});
+      await page.waitForFunction(()=>stanza.state().ready);
+      const button=page.locator('#read-aloud');
+      await button.click();
+      await page.waitForFunction(()=>spoken.length>0);
+      const first=await page.evaluate(()=>spoken[0]);
+      assert.equal(first.language,'fr');assert.match(first.text,/0 😀 transparent/);
+      const offset=first.text.indexOf('transparent');
+      await page.evaluate(({first,offset})=>stanza.speechResult(first.id,'boundary',offset),{first,offset});
+      assert.equal(await page.evaluate(()=>stanza.state().speech.offset),offset);
+      await button.click();
+      assert.equal(await button.getAttribute('aria-label'),'Resume');
+      await page.evaluate(id=>stanza.speechResult(id,'finished',0),first.id);
+      assert.equal(await page.evaluate(()=>spoken.length),1);
+      await button.click();
+      await page.waitForFunction(()=>spoken.length===2);
+      assert.match(await page.evaluate(()=>spoken.at(-1).text),/^transparent/,'resume in mode '+columns);
+      const replaced=await page.evaluate(columns=>{
+        const old=spoken.at(-1);
+        stanza.configure({columns,size:23,margin:24,speech:'boundaries',line_guide:false,speech_rate:1.5});
+        stanza.speechResult(old.id,'finished',0);
+        return old.id;
+      },columns);
+      await page.waitForFunction(id=>spoken.at(-1).id!==id,replaced);
+      assert.match(await page.evaluate(()=>spoken.at(-1).text),/^transparent/,'rate change keeps the spoken word');
+      assert.equal(await page.evaluate(()=>stanza.state().speech.playing),true);
+      const observed=await page.evaluate(async columns=>{
+        let maxPage=0,maxScroll=0,right=false;
+        for(let i=0;i<65;i++){
+          const request=spoken.at(-1);
+          if(request.text==='Final.'){stanza.speechResult(request.id,'finished',0);break;}
+          const end=request.text.lastIndexOf('soleil');
+          if(end>=0)stanza.speechResult(request.id,'boundary',end);
+          const band=document.getElementById('line-guide').getBoundingClientRect();
+          if(columns===3 && Math.abs(band.y+band.height/2-innerHeight/2)>2)throw Error('guide left center');
+          right||=band.x>innerWidth/2;
+          maxPage=Math.max(maxPage,stanza.state().page);
+          maxScroll=Math.max(maxScroll,document.querySelector('#scroll-book').scrollTop);
+          stanza.speechResult(request.id,'finished',0);
+          const deadline=performance.now()+4000;
+          while(spoken.at(-1)===request && performance.now()<deadline)await new Promise(r=>setTimeout(r,10));
+          if(spoken.at(-1)===request)throw Error('speech did not advance '+JSON.stringify(stanza.state()));
+        }
+        return {maxPage,maxScroll,right};
+      },columns);
+      await page.waitForFunction(()=>!stanza.state().speech.playing);
+      assert.equal(await page.evaluate(()=>spoken.at(-1).text),'Final.');
+      assert.equal(await page.locator('#line-guide').isVisible(),false);
+      if(columns===3)assert.ok(observed.maxScroll>400);
+      else assert.ok(observed.maxPage>0);
+      if(columns===2)assert.ok(observed.right);
+    }
+    // Completion-only engines must advance the guide without word events. Keep the
+    // following request on hold, just as a slow platform voice would do.
+    await page.evaluate(()=>{
+      const text='Read each displayed line in sequence. '.repeat(24).replaceAll('.', ',');
+      const entry={title:'Fixture',path:'lines.xhtml',bytes:100};
+      const asset={mime:'application/xhtml+xml',data:btoa('<html><body><p>'+text+'</p></body></html>')};
+      spoken.length=0;
+      fixtureLoad({chapters:[entry],toc:[entry],assets:{'lines.xhtml':asset}},{columns:1,size:32,margin:36,speech:'lines'},{},{locale:'en'});
+    });
+    await page.waitForFunction(()=>stanza.state().ready);
+    await page.locator('#read-aloud').click();
+    await page.waitForFunction(()=>spoken.length===1);
+    const before=await page.locator('#line-guide').boundingBox();
+    await page.evaluate(()=>stanza.speechResult(spoken[0].id,'finished',0));
+    await page.waitForFunction(()=>spoken.length===2);
+    const after=await page.locator('#line-guide').boundingBox();
+    assert.ok(after.y>before.y+5,'completion moves the guide to the next displayed line');
+    await page.evaluate(()=>stanza.speechResult(spoken[1].id,'failed',0));
+    assert.equal(await page.evaluate(()=>stanza.state().speech.playing),false);
+    assert.equal(await page.locator('#line-guide').isVisible(),false);
+  } finally {await page?.unrouteAll({behavior:'wait'});await browser.close();await new Promise(r=>server.close(r));}
+});
+
+for (const engine of [webkit,chromium]) test(engine.name()+': speech seeks to the dragged or scrolled guide', async () => {
+  const server=createServer(async (req,res)=>{
+    const file=new URL(req.url,'http://localhost').pathname.slice(1)||'index.html';
+    try {res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':'text/html');res.end(await readFile(path.join(root,file)));}
+    catch {res.writeHead(404).end();}
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await engine.launch();
+  const page=await browser.newPage({viewport:{width:900,height:690},reducedMotion:'reduce'});
+  try {
+    await installResourceFixture(page);
+    await page.goto('http://127.0.0.1:'+server.address().port);
+    await page.evaluate(()=>{
+      window.requests=[];
+      window.addEventListener('click',e=>{
+        if(e.target.id==='event' && e.target.hostname==='speech')requests.push(JSON.parse(new URL(e.target.href).searchParams.get('data')));
+      },true);
+      window.loadSeekFixture=(columns,enabled)=>{
+        const chapters=['a','b'].map(key=>({path:key+'.xhtml',title:key,bytes:1000}));
+        const assets={};
+        for(const {path,title} of chapters) {
+          const text=Array.from({length:580},(_,i)=>title+String(i).padStart(3,'0')).join(' ');
+          assets[path]={mime:'application/xhtml+xml',data:btoa('<html><body><p>'+text+'</p></body></html>')};
+        }
+        fixtureLoad({chapters,toc:chapters,assets},{columns,line_guide:enabled,size:22,speech:'boundaries'},{},{locale:'en'});
+      };
+      // Measure the fixture's labelled words independently of the reader's line locator.
+      window.highlightedWord=()=>{
+        const band=document.getElementById('line-guide').getBoundingClientRect();
+        const middle=band.top+band.height/2;
+        for(const frame of document.querySelectorAll('iframe')) {
+          if(!frame.offsetWidth)continue;
+          const text=frame.contentDocument?.querySelector('p')?.firstChild;
+          if(!text)continue;
+          const origin=frame.getBoundingClientRect();
+          const range=text.ownerDocument.createRange();
+          for(const match of text.data.matchAll(/[ab]\d{3}/g)) {
+            range.setStart(text,match.index);range.setEnd(text,match.index+1);
+            const rect=range.getBoundingClientRect();
+            if(rect.width>0 && origin.top+rect.top<=middle && middle<=origin.top+rect.bottom &&
+               origin.left+rect.left>=band.left && origin.left+rect.left<band.right)return match[0];
+          }
+        }
+      };
+      window.pressGuide=(type,x,y,pointerType='touch')=>{
+        const doc=document.querySelector('#book').contentDocument;
+        const target=doc.elementFromPoint(x,y)||doc.documentElement;
+        return !target.dispatchEvent(new PointerEvent(type,{pointerType,pointerId:7,isPrimary:true,button:0,
+          buttons:type==='pointerup'?0:1,bubbles:true,cancelable:true,clientX:x,clientY:y}));
+      };
+    });
+    const play=()=>page.locator('#read-aloud').click();
+    const ready=()=>page.waitForFunction(()=>stanza.state().ready && !stanza.state().animating);
+    const count=()=>page.evaluate(()=>requests.length);
+    async function expectSpeech(word,n) {
+      assert.ok(word,'a labelled fixture word intersects the guide');
+      await page.waitForFunction(n=>requests.length>n,n);
+      assert.equal(await page.evaluate(()=>requests.at(-1).text.split(' ')[0]),word);
+    }
+    for (const columns of [1,2]) {
+      await page.evaluate(c=>loadSeekFixture(c,false),columns);await ready();
+      let n=await count();await play();await expectSpeech('a000',n);
+      const stale=await page.evaluate(()=>requests.at(-1).id);
+      const selected=await page.evaluate(({stale,columns})=>{
+        const band=document.getElementById('line-guide'),start=band.getBoundingClientRect();
+        const pointer=columns===1?'mouse':'touch';
+        if(!pressGuide('pointerdown',start.left+30,start.top+start.height/2,pointer))throw Error('the playing guide did not take the touch');
+        if(!stanza.state().speech.paused)throw Error('the old utterance continued during the drag');
+        pressGuide('pointermove',innerWidth*.75,innerHeight*.58,pointer);
+        const word=highlightedWord();
+        stanza.speechResult(stale,'boundary',12);stanza.speechResult(stale,'finished',0);
+        if(highlightedWord()!==word)throw Error('obsolete callback moved the held guide');
+        pressGuide('pointerup',innerWidth*.75,innerHeight*.58,pointer);
+        return word;
+      },{stale,columns});
+      assert.notEqual(selected,'a000');await expectSpeech(selected,n+1);
+      await play();await page.waitForFunction(()=>stanza.state().speech.paused);
+      const pausedSelection=await page.evaluate(()=>{
+        const band=document.getElementById('line-guide').getBoundingClientRect();
+        pressGuide('pointerdown',band.left+20,band.top+band.height/2);
+        pressGuide('pointermove',innerWidth*.25,innerHeight*.40);
+        pressGuide('pointerup',innerWidth*.25,innerHeight*.40);
+        return highlightedWord();
+      });
+      assert.notEqual(pausedSelection,selected);
+      assert.equal(await page.evaluate(()=>stanza.state().speech.paused),true);
+      n=await count();await play();await expectSpeech(pausedSelection,n);
+      await page.evaluate(()=>stanza.next());await ready();
+      let word=await page.evaluate(()=>highlightedWord());n=await count();
+      await play();await expectSpeech(word,n);
+      // Backward navigation lands on the last line. The speech-only guide stays visible.
+      await page.evaluate(()=>stanza.previous());await ready();
+      word=await page.evaluate(()=>highlightedWord());assert.notEqual(word,'a000');n=await count();
+      await play();await expectSpeech(word,n);
+    }
+    await page.evaluate(()=>loadSeekFixture(3,true));await ready();
+    let n=await count();await play();await page.waitForFunction(n=>requests.length>n,n);
+    await play();await page.waitForFunction(()=>stanza.state().speech.paused);
+    const seekScrolled=async fraction=>{
+      await page.evaluate(f=>{
+        const view=document.getElementById('scroll-book'),slot=view.children[1];
+        view.scrollTop=slot.offsetTop+slot.offsetHeight*f-innerHeight/2;
+      },fraction);
+      await page.waitForFunction(()=>stanza.state().ready && stanza.state().chapter===1 && highlightedWord()?.startsWith('b'));
+      await page.waitForTimeout(220); // allow the scroll surface's line snap to finish
+      const word=await page.evaluate(()=>highlightedWord());
+      const n=await count();await play();await expectSpeech(word,n);
+    };
+    await seekScrolled(.25);await play();
+    await seekScrolled(.70);
+  } finally {await page.unrouteAll({behavior:'wait'});await browser.close();await new Promise(r=>server.close(r));}
 });

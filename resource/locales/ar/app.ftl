@@ -294,3 +294,8 @@ error_details = التفاصيل التقنية: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = تفاصيل الطبعة والملف
+read_aloud_speed = سرعة القراءة بصوت عالٍ
+read_aloud = قراءة بصوت عالٍ
+pause_reading = إيقاف القراءة مؤقتًا
+resume_reading = استئناف القراءة بصوت عالٍ
+speech_failed = تعذرت قراءة هذا المقطع باستخدام محرك النطق.

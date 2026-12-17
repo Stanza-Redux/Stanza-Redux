@@ -282,3 +282,8 @@ error_details = 技术详情：{ $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = 版本和文件详情
+read_aloud_speed = 朗读速度
+read_aloud = 朗读
+pause_reading = 暂停朗读
+resume_reading = 继续朗读
+speech_failed = 语音引擎无法朗读此段内容。

@@ -37,6 +37,8 @@ html,body{height:100dvh}iframe{height:100dvh}
 #scroll-book>div{position:relative}
 #scroll-book iframe{position:absolute;inset:0;width:100%;height:100%;display:block}
 iframe[hidden]{display:none}
+#read-aloud[hidden],#read-aloud[aria-pressed=false] .pause,#read-aloud[aria-pressed=true] .play{display:none}
+#read-aloud .play{fill:currentColor}#read-aloud .pause{stroke-width:4}
 </style></head><body tabindex="-1">
 <div id="hint"></div><iframe id="book" sandbox="allow-same-origin allow-scripts" hidden></iframe>
 <div id="scroll-book" hidden></div>
@@ -46,9 +48,10 @@ iframe[hidden]{display:none}
 <span id="book-title" dir="auto"></span>
 <button id="contents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13M3 6h.1M3 12h.1M3 18h.1"/></svg></button>
 <button id="bookmark" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-6-4-6 4z"/></svg></button>
+<button id="read-aloud" hidden aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M7 4 20 12 7 20z"/><path class="pause" d="M8 5v14M16 5v14"/></svg></button>
 <button id="appearance"></button>
 </header>
 <footer id="footer"><button id="previous-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7"/></svg></button><div id="position-controls"><div id="position-text"><span id="chapter-title" dir="auto"></span><span id="reading-position" role="status" aria-live="polite"></span></div><button id="return-position" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4 3 9l5 5M3 9h11a6 6 0 0 1 0 12h-3"/></svg></button></div><button id="next-page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7"/></svg></button><div id="progress-row"><input id="chapter-progress" type="range" min="0" max="1000" step="1" value="0"><output id="chapter-percent" for="chapter-progress"></output></div><div id="book-status"><span id="book-percent"></span><span id="time-left"></span></div></footer>
 <aside id="contents-panel" role="dialog" aria-modal="true" aria-labelledby="contents-title" hidden><div class="contents-heading"><strong id="contents-title"></strong><button id="contents-done"></button></div><div class="contents-tabs"><button id="contents-tab" aria-pressed="true"></button><button id="bookmarks-tab" aria-pressed="false"></button></div><input id="contents-search" type="search"><div id="contents-list"></div><p id="contents-empty" hidden></p><div id="bookmarks-list" hidden></div><p id="bookmarks-empty" hidden></p></aside>
 <div id="gesture-hint" hidden></div><a id="event"></a><script src="styles.js"></script>
-<script src="line-guide.js"></script><script src="scrolling.js"></script><script src="book-progress.js"></script><script src="reader.js"></script></body></html>
+<script src="line-guide.js"></script><script src="scrolling.js"></script><script src="book-progress.js"></script><script src="read-aloud.js"></script><script src="reader.js"></script></body></html>

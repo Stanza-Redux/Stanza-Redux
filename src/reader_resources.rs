@@ -4,7 +4,9 @@ use crate::*;
 use day_piece_webview::{ResourceProvider, ResourceResponse, web_view_resources};
 const CONTENT_POLICY: &str = "default-src 'none'; script-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' data:; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 pub fn view(a: App) -> day_piece_webview::WebView {
-    a.reader_scope.set(Some(Scope::current()));
+    let scope = Scope::current();
+    a.reader_scope.set(Some(scope));
+    scope.on_cleanup(move || read_aloud::stop(scope, None));
     watch(
         move || (a.ready.get(), a.reader_settings.get()),
         move |(ready, showing), _| {

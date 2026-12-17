@@ -295,3 +295,8 @@ error_details = Détails techniques : { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = Détails de l’édition et du fichier
+read_aloud_speed = Vitesse de lecture à voix haute
+read_aloud = Lire à voix haute
+pause_reading = Suspendre la lecture à voix haute
+resume_reading = Reprendre la lecture à voix haute
+speech_failed = La synthèse vocale n’a pas pu lire ce passage.

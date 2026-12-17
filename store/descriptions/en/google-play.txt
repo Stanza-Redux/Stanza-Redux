@@ -1,0 +1,14 @@
+Stanza Redux is a free ebook reader for Android. Download books from Project Gutenberg and other catalogs to read offline. You can add your own catalogs and put the ones you use most at the top.
+
+Reading settings
+• Adjustable fonts, text size, margins, and spacing between lines and paragraphs
+• Light, dark, and sepia themes, with custom text and background colors
+• Single pages on a phone, two-page spreads on larger screens, or continuous scrolling
+
+Read-aloud and reading guide
+Drag the guide with your finger to keep track of a line. Press Play to start reading aloud from that spot. The highlight moves with the voice, including across page turns and chapter breaks.
+
+Library
+Browse by author or genre, search for a title, or reopen a recent book. Save bookmarks and check your progress as you read. Optional sync keeps your library and your place in each book up to date across devices.
+
+No ads or subscriptions.

@@ -282,3 +282,8 @@ error_details = 技術的な詳細：{ $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = 版とファイルの詳細
+read_aloud_speed = 読み上げ速度
+read_aloud = 読み上げ
+pause_reading = 読み上げを一時停止
+resume_reading = 読み上げを再開
+speech_failed = この箇所を読み上げられませんでした。

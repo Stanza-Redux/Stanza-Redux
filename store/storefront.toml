@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: CC-BY-SA-4.0
+# This license also covers the listing copy in descriptions/ by the Stanza Redux contributors.
 # Shared listing text; Day maps these locale tags and fields to each store.
 [storefront.submission-info]
 copyright = "2026 The App Fair Project"
@@ -281,8 +282,14 @@ keywords = ["epub", "电子书", "阅读", "图书", "书库", "opds", "离线",
 release-notes = "版本2：重建阅读器，按书名、作者和类别浏览书库，支持OPDS目录、书签、章节导航与页面设置。新增对iPhone Duo、Galaxy Fold等折叠屏设备的支持。加入版本1的全部13种界面语言。更新时会导入旧应用中已下载的图书。"
 promo = "浏览免费图书目录，建立离线EPUB书库，自由选择字体、间距和颜色。"
 
+[storefront.ios-uikit.apple-app-store.metadata]
+description-ref = "store/descriptions/en/app-store.txt"
+
 [storefront.ios-uikit.screenshots]
 default = ["reading-alice", "bookshelf", "discover", "book-details", "reading-frankenstein", "reading-sepia", "reading-settings", "reading-contents"]
+
+[storefront.android-material.google-play-store.metadata]
+description-ref = "store/descriptions/en/google-play.txt"
 
 [storefront.android-material.screenshots]
 default = ["reading-alice", "bookshelf", "discover", "book-details", "reading-frankenstein", "reading-sepia", "reading-settings", "reading-contents"]

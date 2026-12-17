@@ -295,3 +295,8 @@ error_details = Technical details: { $details }
 # Server-authored plain text from the localized censorship registry.
 cover_restriction_message = { $message }
 edition_file_details = Edition and file details
+read_aloud_speed = Read-aloud speed
+read_aloud = Read aloud
+pause_reading = Pause reading aloud
+resume_reading = Resume reading aloud
+speech_failed = The speech engine could not read this passage.

@@ -21,6 +21,7 @@ mod legacy;
 mod library;
 mod metadata;
 pub mod opds;
+mod read_aloud;
 mod reader_resources;
 #[cfg(not(target_arch = "wasm32"))]
 mod shelf;
@@ -172,6 +173,7 @@ static THEME: Pref<ReaderTheme> = Pref::new("stanza.theme", || ReaderTheme::Foll
 static READING_MODE: Pref<ReadingMode> = Pref::new("stanza.columns", || ReadingMode::Auto);
 static PAPER: Pref<String> = Pref::new("stanza.paper", || DEFAULT_PAPER.into());
 static INK: Pref<String> = Pref::new("stanza.ink", || DEFAULT_INK.into());
+static READ_ALOUD_SPEED: Pref<f64> = Pref::new("stanza.read_aloud_speed", || 1.0);
 static LINE_GUIDE: Pref<bool> = Pref::new("stanza.line_guide", || false);
 static JUSTIFIED: Pref<bool> = Pref::new("stanza.justified", || false);
 static HYPHENATION: Pref<bool> = Pref::new("stanza.hyphenation", || true);
@@ -236,12 +238,28 @@ fn reader_config() -> serde_json::Value {
         "columns": match READING_MODE.get() { ReadingMode::Auto => 0, ReadingMode::One => 1, ReadingMode::Two => 2, ReadingMode::Scrolling => 3 },
         "paper": paper,
         "ink": ink,
+        "speech_rate": READ_ALOUD_SPEED.get(),
         "line_guide": LINE_GUIDE.get(),
         "justified": JUSTIFIED.get(),
         "hyphenation": HYPHENATION.get(),
         "hide_status_bar": HIDE_STATUS_BAR.get(),
         "left_tap_advances": LEFT_TAP_ADVANCES.get(),
     })
+}
+
+fn read_aloud_settings() -> Option<Section> {
+    #[cfg(stanza_speech_rate)]
+    if read_aloud::capability() != "none" {
+        return Some(
+            Section::new().row(
+                rows::slider(&READ_ALOUD_SPEED, res::str::read_aloud_speed(), 0.5..=2.0)
+                    .step(0.25)
+                    .value_text(|rate| day::format_percent(rate, 0))
+                    .id(id!(read_aloud_speed)),
+            ),
+        );
+    }
+    None
 }
 
 /// Settings and About (docs/settings.md in day): Appearance and Language from Day's catalog, the
@@ -257,7 +275,22 @@ fn install_preferences() -> Prefs {
     let decimal = |v: f64| day::format_decimal(v, 1);
     let whole = |v: f64| day::format_decimal(v, 0);
     let percent = |v: f64| day::format_percent(v, 0);
-    let theme = theme_row();
+    let theme_and_mode = Section::new()
+        .row(theme_row())
+        .row(
+            rows::choice(
+                &READING_MODE,
+                res::str::reading_mode(),
+                [
+                    (ReadingMode::Auto, res::str::column_auto()),
+                    (ReadingMode::One, res::str::column_one()),
+                    (ReadingMode::Two, res::str::column_two()),
+                    (ReadingMode::Scrolling, res::str::mode_scrolling()),
+                ],
+            )
+            .id(id!(reader_columns)),
+        )
+        .footer(res::str::reading_mode_hint());
     let reading = [
         Section::new()
             .title(res::str::typography())
@@ -294,16 +327,6 @@ fn install_preferences() -> Prefs {
             .row(rows::toggle(&JUSTIFIED, res::str::justified()).id(id!(reader_justified)))
             .row(rows::toggle(&HYPHENATION, res::str::hyphenation()).id(id!(reader_hyphenation))),
         Section::new()
-            .row(rows::toggle(&LINE_GUIDE, res::str::line_guide()).id(id!(reader_line_guide)))
-            .footer(|| {
-                if READING_MODE.get() == ReadingMode::Scrolling {
-                    res::str::scrolling_guide_hint()
-                } else {
-                    res::str::line_guide_hint()
-                }
-                .format()
-            }),
-        Section::new()
             .title(res::str::page_layout())
             .row(
                 rows::slider(&MARGINS, res::str::margins(), 8.0..=64.0)
@@ -323,20 +346,15 @@ fn install_preferences() -> Prefs {
                     .value_text(decimal)
                     .id(id!(paragraph_spacing)),
             )
-            .row(
-                rows::choice(
-                    &READING_MODE,
-                    res::str::reading_mode(),
-                    [
-                        (ReadingMode::Auto, res::str::column_auto()),
-                        (ReadingMode::One, res::str::column_one()),
-                        (ReadingMode::Two, res::str::column_two()),
-                        (ReadingMode::Scrolling, res::str::mode_scrolling()),
-                    ],
-                )
-                .id(id!(reader_columns)),
-            )
-            .footer(res::str::reading_mode_hint()),
+            .row(rows::toggle(&LINE_GUIDE, res::str::line_guide()).id(id!(reader_line_guide)))
+            .footer(|| {
+                if READING_MODE.get() == ReadingMode::Scrolling {
+                    res::str::scrolling_guide_hint()
+                } else {
+                    res::str::line_guide_hint()
+                }
+                .format()
+            }),
     ];
     let prefs = Preferences::new()
         // Wide enough for a slider, its value and a translated title on one line.
@@ -354,18 +372,19 @@ fn install_preferences() -> Prefs {
             // Keep one scrolling form for the reader sheet, including its theme controls.
             Group::new("reader", res::str::settings_reading())
                 .icon(res::vectors::prefs_reading)
-                .row(theme.clone())
+                .section(theme_and_mode.clone())
                 .sections_with(move || {
                     custom_colors(custom)
                         .into_iter()
                         .chain(reading.iter().cloned())
+                        .chain(read_aloud_settings())
                         .collect()
                 }),
         )
         .group(
             Group::new("theme", res::str::settings_reader_theme())
                 .icon(res::vectors::prefs_theme)
-                .row(theme)
+                .section(theme_and_mode)
                 .sections_with(move || custom_colors(custom).into_iter().collect()),
         )
         .group(
@@ -647,7 +666,8 @@ impl App {
                 if !self.ready.get_untracked()
                     && let Some(b) = self.book.get_untracked()
                 {
-                    let prefs = reader_config();
+                    let mut prefs = reader_config();
+                    prefs["speech"] = read_aloud::capability().into();
                     let pos = self
                         .database
                         .get_untracked()
@@ -678,6 +698,8 @@ impl App {
                         "contentsSearch":res::str::contents_search().format(),
                         "contentsEmpty":res::str::contents_empty().format(),
                         "lineGuide":res::str::line_guide().format(),
+                        "readAloud":res::str::read_aloud().format(), "pauseSpeech":res::str::pause_reading().format(),
+                        "resumeSpeech":res::str::resume_reading().format(),
                         "bookPercent":res::str::book_percent("{percent}").format(),
                         "estimating":res::str::estimating_time().format(),
                         "minutesLeft":res::str::minutes_left("{minutes}").format(),
@@ -762,6 +784,15 @@ impl App {
                 }
                 self.reader_open.set(None);
                 self.section.set(AppSection::Library);
+            }
+            Some("speech-error") => self.error(AppError::new(res::str::speech_failed)),
+            Some("speech") => read_aloud::speak(self, &data),
+            Some("speech-stop") => {
+                if let (Some(scope), Some(id)) =
+                    (self.reader_scope.get_untracked(), data["id"].as_u64())
+                {
+                    read_aloud::stop(scope, Some(id));
+                }
             }
             Some("settings") => self.reader_settings.set(true),
             Some("error") => self.error(AppError::detail(res::str::epub_chapter_missing, data)),
