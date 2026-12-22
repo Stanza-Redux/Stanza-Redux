@@ -59,8 +59,8 @@ day-build = "0.*"
 # the lint is wrong, use `#[expect(clippy::<lint>, reason = "…")]`. A stricter table, up to
 # Clippy's `pedantic` group, is the project's choice; keep these lines in it.
 [dev-dependencies]
-# examples/export_book.rs encodes a cover image.
-base64 = "0.23"
+# examples/export_book.rs encodes EPUB resources for browser tests.
+day-process = "0.*"
 
 [lints.clippy]
 # Debugging and placeholder macros do not ship.
