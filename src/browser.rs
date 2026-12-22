@@ -1150,7 +1150,8 @@ fn shelf(a: App, group: impl Fn() -> opds::Group + Copy + 'static) -> impl Piece
                 label(move || group().title)
                     .font(Font::Title3)
                     .bold()
-                    .single_line(),
+                    .single_line()
+                    .a11y(|x| x.role(Role::Heading(2))),
                 label(move || {
                     group()
                         .total
@@ -1220,6 +1221,30 @@ fn shelf(a: App, group: impl Fn() -> opds::Group + Copy + 'static) -> impl Piece
                     .align(HAlign::Leading)
                     .width(96.)
                     .on_tap(move || a.select_publication(book.get().1))
+                    // One element for the card: its title and author, and whether the library
+                    // already has it.
+                    .a11y(move |x| {
+                        x.role(Role::Button)
+                            .label(move || {
+                                let p = book.get().1;
+                                if p.author.trim().is_empty() {
+                                    p.title
+                                } else {
+                                    res::str::book_by_author(res::str::BookByAuthor {
+                                        title: p.title,
+                                        author: p.author,
+                                    })
+                                    .format()
+                                }
+                            })
+                            .value(move || {
+                                if a.local_edition(&book.get().1, None).is_some() {
+                                    res::str::in_library().format()
+                                } else {
+                                    String::new()
+                                }
+                            })
+                    })
                     .id_of(move || id!(shelf_book, format!("{}-{}", group().title, book.get().0)))
                 },
             ),))

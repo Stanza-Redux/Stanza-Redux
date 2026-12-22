@@ -221,6 +221,7 @@ sort_filter = 並べ替えと絞り込み
 facet_count = { $facet }（{ $count }）
 facet_choice = { $group }：{ $facet }
 more_by = { $author } の他の作品
+book_by_author = { $title }、{ $author } 著
 epub_checking = EPUB 版を確認しています…
 unavailable_account = このカタログでは、この本はアカウントを使った貸し出しまたは販売のみです。Stanza Redux がダウンロードできるのはオープンな EPUB の本だけです。
 unavailable_pdf = このカタログでは、この本は PDF でのみ提供されています。

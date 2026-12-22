@@ -221,6 +221,7 @@ sort_filter = 排序和筛选
 facet_count = { $facet }（{ $count }）
 facet_choice = { $group }：{ $facet }
 more_by = { $author } 的更多作品
+book_by_author = { $title }，{ $author } 著
 epub_checking = 正在查找 EPUB 版本…
 unavailable_account = 此目录通过账户借阅或出售这本书。Stanza Redux 只下载开放的 EPUB 图书。
 unavailable_pdf = 此目录仅提供这本书的 PDF 版本。

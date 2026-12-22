@@ -479,7 +479,9 @@ fn color_row(pref: &'static Pref<String>, title: fn() -> String, id: ElementId) 
         );
         row((
             label(title).grow(Dimension::Width),
-            day::colorpicker::color_picker(color).id(id),
+            day::colorpicker::color_picker(color)
+                .id(id)
+                .a11y(move |x| x.label(title)),
         ))
         .spacing(Space::M)
         .height(48.)
@@ -1192,7 +1194,11 @@ fn book_overview(
 ) -> impl Piece {
     column((
         cover,
-        label(title).font(Font::Title).bold().id(title_id),
+        label(title)
+            .font(Font::Title)
+            .bold()
+            .a11y(|x| x.role(Role::Heading(1)))
+            .id(title_id),
         label(author).secondary(),
         label(move || metadata.get().map(|m| m.subtitle).unwrap_or_default())
             .font(Font::Footnote)
@@ -1323,6 +1329,7 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
                             if link.key().ends_with(':') {
                                 return label(move || link.get().1.title)
                                     .font(Font::Headline)
+                                    .a11y(|x| x.role(Role::Heading(2)))
                                     .padding(Insets {
                                         top: 14.,
                                         bottom: 4.,
@@ -1345,6 +1352,7 @@ fn details(a: App, publication: opds::Publication) -> impl Piece {
                                 let l = link.get().1;
                                 a.browse_named(l.url, false, title())
                             })
+                            .a11y(move |x| x.role(Role::Button).label(title))
                             .id_of(move || id!(publication_browse, link.get().0))
                             .any()
                         },
@@ -1490,7 +1498,9 @@ impl Binding<Option<String>> for SettingsSheet {
 fn reader_settings_panel<M>(a: App, edges: impl IntoReactive<Insets, M>) -> impl Piece {
     column((
         row((
-            label(res::str::settings()).font(Font::Title),
+            label(res::str::settings())
+                .font(Font::Title)
+                .a11y(|x| x.role(Role::Heading(1))),
             spacer(),
             button(res::str::done())
                 .action(move || a.reader_settings.set(false))

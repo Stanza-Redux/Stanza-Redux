@@ -212,7 +212,8 @@ pub fn view(a: App, route: EditorRoute) -> impl Piece {
             column((
                 label(route.title())
                     .font(Font::Title)
-                    .weight(FontWeight::Bold),
+                    .weight(FontWeight::Bold)
+                    .a11y(|x| x.role(Role::Heading(1))),
                 form((
                     section((
                         // An address, typed as one: the URL keyboard, never capitalized or
@@ -221,6 +222,7 @@ pub fn view(a: App, route: EditorRoute) -> impl Piece {
                             .input_purpose(InputPurpose::Url)
                             .submit_label(SubmitLabel::Go)
                             .on_submit(submit)
+                            .a11y(|x| x.label(res::str::catalog_url()))
                             .grow(Dimension::Width)
                             .id(id!(catalog_editor_url)),
                         row((
@@ -254,6 +256,7 @@ pub fn view(a: App, route: EditorRoute) -> impl Piece {
                     .title(res::str::catalog_url()),
                     section((text_field(title)
                         .submit_label(SubmitLabel::Done)
+                        .a11y(|x| x.label(res::str::catalog_name()))
                         .grow(Dimension::Width)
                         .id(id!(catalog_editor_title)),))
                     .title(res::str::catalog_name())

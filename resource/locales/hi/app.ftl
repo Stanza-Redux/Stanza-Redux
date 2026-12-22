@@ -225,6 +225,7 @@ sort_filter = क्रमबद्ध करें और फ़िल्टर
 facet_count = { $facet } ({ $count })
 facet_choice = { $group }: { $facet }
 more_by = { $author } की और पुस्तकें
+book_by_author = { $title }, लेखक: { $author }
 epub_checking = EPUB संस्करण खोजा जा रहा है…
 unavailable_account = यह कैटलॉग इस पुस्तक को खाते के ज़रिए उधार देता या बेचता है। Stanza Redux केवल खुली EPUB पुस्तकें डाउनलोड करता है।
 unavailable_pdf = यह कैटलॉग यह पुस्तक केवल PDF के रूप में देता है।

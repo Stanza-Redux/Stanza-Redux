@@ -221,6 +221,7 @@ sort_filter = 정렬 및 필터
 facet_count = { $facet } ({ $count })
 facet_choice = { $group }: { $facet }
 more_by = { $author }의 다른 책
+book_by_author = { $title }, { $author } 지음
 epub_checking = EPUB 판을 확인하는 중…
 unavailable_account = 이 카탈로그는 계정을 통해 이 책을 대출하거나 판매합니다. Stanza Redux는 공개된 EPUB 책만 다운로드합니다.
 unavailable_pdf = 이 카탈로그는 이 책을 PDF로만 제공합니다.

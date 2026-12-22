@@ -221,6 +221,7 @@ sort_filter = Urutkan dan filter
 facet_count = { $facet } ({ $count })
 facet_choice = { $group }: { $facet }
 more_by = Lainnya dari { $author }
+book_by_author = { $title } oleh { $author }
 epub_checking = Mencari edisi EPUB…
 unavailable_account = Katalog ini meminjamkan atau menjual buku ini melalui akun. Stanza Redux hanya mengunduh buku EPUB terbuka.
 unavailable_pdf = Katalog ini hanya menyediakan buku ini dalam format PDF.

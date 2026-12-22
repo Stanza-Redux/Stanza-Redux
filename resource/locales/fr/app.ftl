@@ -234,6 +234,7 @@ sort_filter = Trier et filtrer
 facet_count = { $facet } ({ $count })
 facet_choice = { $group } : { $facet }
 more_by = Plus de { $author }
+book_by_author = { $title }, de { $author }
 epub_checking = Recherche d’une édition EPUB…
 unavailable_account = Ce catalogue prête ou vend ce livre via un compte. Stanza Redux télécharge uniquement des livres EPUB ouverts.
 unavailable_pdf = Ce catalogue propose ce livre uniquement au format PDF.

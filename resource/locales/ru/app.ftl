@@ -229,6 +229,7 @@ sort_filter = Сортировка и фильтры
 facet_count = { $facet } ({ $count })
 facet_choice = { $group }: { $facet }
 more_by = Другие книги автора: { $author }
+book_by_author = { $title }, автор: { $author }
 epub_checking = Поиск издания EPUB…
 unavailable_account = Этот каталог выдаёт или продаёт эту книгу через учётную запись. Stanza Redux загружает только открытые книги EPUB.
 unavailable_pdf = Этот каталог предлагает эту книгу только в формате PDF.

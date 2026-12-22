@@ -172,7 +172,10 @@ pub fn panel(m: Metadata) -> impl Piece {
     column((
         has_description.then(|| {
             column((
-                label(res::str::about_book()).font(Font::Title).bold(),
+                label(res::str::about_book())
+                    .font(Font::Title)
+                    .bold()
+                    .a11y(|x| x.role(Role::Heading(2))),
                 label(plain(&m.description)),
             ))
             .align(HAlign::Leading)
