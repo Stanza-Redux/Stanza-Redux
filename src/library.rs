@@ -106,7 +106,7 @@ pub fn view(a: App) -> impl Piece {
                     let book = book.clone();
                     entries.push(
                         toolbar_button(id!(delete_book), res::str::delete())
-                            .icon(Symbol::Delete)
+                            .icon(crate::res::vectors::trash.symbol())
                             .placement(ToolbarPlacement::Secondary)
                             .action(move || remove(a, book.clone())),
                     );
@@ -356,7 +356,7 @@ pub fn desktop_detail(a: App) -> impl Piece {
                     .toolbar(move || {
                         vec![
                             toolbar_button(id!(delete_book), res::str::delete())
-                                .icon(Symbol::Delete)
+                                .icon(crate::res::vectors::trash.symbol())
                                 .placement(ToolbarPlacement::Secondary)
                                 .action({
                                     let book = remove_book.clone();

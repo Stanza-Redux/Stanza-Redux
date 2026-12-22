@@ -1057,14 +1057,14 @@ pub fn root() -> impl Piece {
                 vec![
                     menu_item(res::str::add_catalog())
                         .id(id!(add_opds_catalog))
-                        .icon(Symbol::Add)
+                        .icon(crate::res::vectors::plus.symbol())
                         .enabled(a.reader_open.get().is_none() && a.catalog_editor.get().is_none())
                         .action(move || {
                             a.catalog_editor.set(Some(catalog_editor::EditorRoute::Add))
                         }),
                     menu_item(res::str::manage_catalogs())
                         .id(id!(manage_catalogs_menu))
-                        .icon(Symbol::Settings)
+                        .icon(crate::res::vectors::gearshape.symbol())
                         .enabled(a.reader_open.get().is_none() && a.catalog_editor.get().is_none())
                         .action(move || {
                             a.section.set(AppSection::Catalogs);

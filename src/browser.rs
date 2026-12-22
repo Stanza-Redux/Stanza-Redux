@@ -350,7 +350,7 @@ pub fn view(a: App) -> impl Piece {
                         if style == ManagerStyle::Editing {
                             actions.push(
                                 toolbar_button(id!(catalog_manager_add), res::str::add_catalog())
-                                    .icon(Symbol::Add)
+                                    .icon(crate::res::vectors::plus.symbol())
                                     .placement(ToolbarPlacement::Primary)
                                     .action(move || {
                                         a.catalog_editor.set(Some(catalog_editor::EditorRoute::Add))
@@ -489,7 +489,7 @@ pub fn view(a: App) -> impl Piece {
                         let mut entries = title_action(title);
                         entries.push(
                             toolbar_button(id!(catalog_cancel), res::str::cancel())
-                                .icon(Symbol::Close)
+                                .icon(crate::res::vectors::xmark.symbol())
                                 .placement(ToolbarPlacement::Primary)
                                 .action(move || a.catalog_step(false)),
                         );
@@ -542,7 +542,7 @@ fn catalog_actions(a: App, root: bool, title: String) -> Vec<ToolbarEntry> {
     if root {
         actions.push(
             toolbar_button(id!(manage_catalogs), res::str::manage())
-                .icon(Symbol::Settings)
+                .icon(crate::res::vectors::gearshape.symbol())
                 .placement(ToolbarPlacement::Primary)
                 .action(move || a.manage_catalogs()),
         );
@@ -558,7 +558,7 @@ fn catalog_actions(a: App, root: bool, title: String) -> Vec<ToolbarEntry> {
     {
         actions.push(
             toolbar_button(id!(add_opds_catalog), res::str::add_catalog())
-                .icon(Symbol::Add)
+                .icon(crate::res::vectors::plus.symbol())
                 .placement(ToolbarPlacement::Secondary)
                 .action(move || a.catalog_editor.set(Some(catalog_editor::EditorRoute::Add))),
         );
@@ -567,7 +567,7 @@ fn catalog_actions(a: App, root: bool, title: String) -> Vec<ToolbarEntry> {
     if !a.catalog_forward.get().is_empty() {
         actions.push(
             toolbar_button(id!(catalog_forward), res::str::forward())
-                .icon(Symbol::Forward)
+                .icon(crate::res::vectors::chevron_forward.symbol())
                 .placement(ToolbarPlacement::Secondary)
                 .action(move || a.catalog_step(true)),
         );
@@ -610,7 +610,7 @@ fn facet_menu(a: App, page_id: u64, facets: &[opds::FacetGroup]) -> ToolbarEntry
             .collect(),
     };
     toolbar_menu(id!(catalog_facets), res::str::sort_filter(), entries)
-        .icon(Symbol::Filter)
+        .icon(crate::res::vectors::line_3_horizontal_decrease.symbol())
         .placement(ToolbarPlacement::Primary)
 }
 fn catalog_key(a: App, key: &day::Key) {
@@ -685,7 +685,7 @@ fn sources(a: App) -> impl Piece {
                 let url = slot.url().read();
                 vec![
                     menu_item(res::str::edit_catalog())
-                        .icon(Symbol::Edit)
+                        .icon(crate::res::vectors::pencil.symbol())
                         .id(id!(edit_opds_catalog))
                         .action(move || {
                             a.catalog_editor
@@ -1333,11 +1333,11 @@ fn manager(a: App) -> impl Piece {
             let remove = edit.clone();
             vec![
                 menu_item(res::str::edit_catalog())
-                    .icon(Symbol::Edit)
+                    .icon(crate::res::vectors::pencil.symbol())
                     .id(id!(catalog_edit))
                     .action(move || edit_catalog(a, edit.clone())),
                 menu_item(res::str::delete())
-                    .icon(Symbol::Delete)
+                    .icon(crate::res::vectors::trash.symbol())
                     .id(id!(catalog_remove))
                     .action(move || remove_catalog(a, &remove)),
             ]
@@ -1388,7 +1388,7 @@ fn manager(a: App) -> impl Piece {
                 vec![
                     swipe_action(res::str::delete())
                         .destructive()
-                        .symbol(Symbol::Delete)
+                        .symbol(crate::res::vectors::trash.symbol())
                         .action(move || {
                             if let Some(c) = a.catalogs().ok().and_then(|c| c.get(index).cloned()) {
                                 remove_catalog(a, &c.url);
@@ -1406,7 +1406,7 @@ fn manager(a: App) -> impl Piece {
             rows.overlay_aligned(
                 Alignment::BottomTrailing,
                 button(res::str::add_catalog())
-                    .icon(Symbol::Add)
+                    .icon(crate::res::vectors::plus.symbol())
                     .icon_only()
                     .prominent()
                     .action(move || a.catalog_editor.set(Some(catalog_editor::EditorRoute::Add)))
@@ -1432,7 +1432,7 @@ fn manager(a: App) -> impl Piece {
                 divider(),
                 row((
                     button(res::str::add_catalog())
-                        .icon(Symbol::Add)
+                        .icon(crate::res::vectors::plus.symbol())
                         .icon_only()
                         .plain()
                         .action(move || {
@@ -1440,7 +1440,7 @@ fn manager(a: App) -> impl Piece {
                         })
                         .id(id!(catalog_manager_add)),
                     button(res::str::delete())
-                        .icon(Symbol::Remove)
+                        .icon(crate::res::vectors::minus.symbol())
                         .icon_only()
                         .plain()
                         .enabled(move || can_remove().is_some())
@@ -1451,7 +1451,7 @@ fn manager(a: App) -> impl Piece {
                         })
                         .id(id!(catalog_manager_remove)),
                     button(res::str::edit_catalog())
-                        .icon(Symbol::Edit)
+                        .icon(crate::res::vectors::pencil.symbol())
                         .icon_only()
                         .plain()
                         .enabled(move || can_edit().is_some())

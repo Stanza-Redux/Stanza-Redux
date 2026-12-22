@@ -30,7 +30,7 @@ pub fn open_command(a: App) -> Command {
             }
         });
     })
-    .icon(Symbol::Open)
+    .icon(crate::res::vectors::open__folder.symbol())
     .shortcut(Shortcut::primary("o"))
     .enabled(move || a.database.get().is_some() && !a.busy.get())
 }

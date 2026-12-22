@@ -105,9 +105,10 @@ During a transfer it names the current book, shows its place in the upload or do
 queue, and advances a progress bar with transfer data. Completion waits for verification
 and indexing. Existing local EPUBs with hash filenames are migrated to readable titles
 at startup, even while offline. The migration verifies their hashes and writes filename
-receipts before removing the old paths; book IDs and reading state stay unchanged. Connection checks, metadata exchange, and finalization have explicit status messages. The Google Material Symbols Sync icon is
-from [Google Fonts](https://fonts.google.com/icons?selected=Material+Symbols+Outlined:sync);
-its Apache 2.0 license is bundled in `resource/assets/material-symbols-LICENSE.txt`.
+receipts before removing the old paths; book IDs and reading state stay unchanged. Connection checks, metadata exchange, and finalization have explicit status messages. The Sync icon and the
+toolbar and list action icons are Google Material Symbols from
+[Google Fonts](https://fonts.google.com/icons); their Apache 2.0 license is bundled in
+`resource/assets/material-symbols-LICENSE.txt`.
 
 Existing libraries merge on enrollment. Identical EPUB bytes identify the same edition.
 Titles, author and genre details, bookmarks, recency, and reading positions synchronize while
