@@ -54,10 +54,15 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
  view.replaceChildren(...slots.map(s => s.box));
  const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
  const reference = () => guided() ? view.clientHeight / 2 : inset()[0];
+ // offsetTop and offsetHeight are integer CSS pixels. Compare the reading point
+ // on the same grid: a native scrollTop can land a fraction short of a chapter.
+ const readingY = () => Math.round(view.scrollTop + reference());
  function padding() {
   const [top, bottom] = inset();
-  view.style.paddingTop = (guided() ? view.clientHeight / 2 : top) + 'px';
-  view.style.paddingBottom = (guided() ? view.clientHeight / 2 : bottom) + 'px';
+  // Old padding can keep the border box taller than a newly shortened viewport.
+  const middle = Math.max(1,innerHeight) / 2;
+  view.style.paddingTop = (guided() ? middle : top) + 'px';
+  view.style.paddingBottom = (guided() ? middle : bottom) + 'px';
  }
  function at(y) {
   let lo = 0, hi = slots.length - 1;
@@ -69,7 +74,7 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
   return lo;
  }
  function position() {
-  const y = view.scrollTop + reference();
+  const y = readingY();
   const edge = snappedEdge && Math.abs(view.scrollTop-snappedEdge.y)<1 ? snappedEdge.progress : null;
   const end = edge===1 || view.scrollTop + view.clientHeight >= view.scrollHeight - 1;
   const chapter = end ? slots.length - 1 : at(y);
@@ -90,7 +95,7 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
   const height = Math.max(1, Math.ceil(slot.doc.body.getBoundingClientRect().height));
   const delta = height - slot.box.offsetHeight;
   if (!delta) return;
-  const above = slot.box.offsetTop + slot.box.offsetHeight <= view.scrollTop + reference();
+  const above = slot.box.offsetTop + slot.box.offsetHeight <= readingY();
   slot.box.style.height = height + 'px';
   if (above) view.scrollTop += delta;
   schedule();
@@ -205,7 +210,7 @@ function createScrollingBook({chapters, url, prepare, style, onPosition, onError
   let best = null;
   // Whitespace at a section opening belongs to that section. Snapping into the
   // previous one would undo a contents jump or roll back a completed crossing.
-  const chapter = direction ? null : at(view.scrollTop+center);
+  const chapter = direction ? null : at(readingY());
   for (const row of lines(chapter)) {
    const delta = row.center - center;
    if (direction && delta * direction < 2) continue;

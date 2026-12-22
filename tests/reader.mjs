@@ -534,6 +534,26 @@ for (const engine of [chromium, webkit]) test(engine.name()+': continuous chapte
     await page.evaluate(data=>fixtureLoad(data,{columns:3,line_guide:true},{chapter:3},{locale:'en'}),book);
     await visibleChapter(3);await page.waitForTimeout(450);
     assert.equal(await page.evaluate(()=>stanza.state().chapter),3);
+    // A native WebView on a fractional-density phone can report the chapter start
+    // a fraction of a CSS pixel above the requested scroll offset.
+    await page.setViewportSize({width:412,height:684});
+    await page.waitForFunction(()=>document.getElementById('scroll-book').clientHeight===684);
+    await page.evaluate(()=>stanza.goToChapter(4));await visibleChapter(4);
+    await page.evaluate(()=>stanza.goToChapter(3));await visibleChapter(3);
+    const seamText=await page.evaluate(()=>{
+      const view=document.getElementById('scroll-book'), section=view.children[3];
+      const scroll=Object.getOwnPropertyDescriptor(Element.prototype,'scrollTop');
+      Object.defineProperty(view,'scrollTop',{
+        configurable:true,
+        get(){return Math.max(0,scroll.get.call(this)-0.25)},
+        set(value){scroll.set.call(this,value)}
+      });
+      try {
+        view.scrollTop=section.offsetTop-view.clientHeight/2;
+        return [stanza.state().text,section.querySelector('iframe').contentDocument.body.innerText.slice(0,100)];
+      } finally { delete view.scrollTop; }
+    });
+    assert.equal(seamText[0],seamText[1],'the guide at the chapter opening reads the destination chapter');
     assert.deepEqual(errors,[]);
   } finally { await browser.close();server.close(); }
 });

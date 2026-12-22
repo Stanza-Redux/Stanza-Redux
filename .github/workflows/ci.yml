@@ -94,6 +94,8 @@ jobs:
       locales: all
       #locales: en fr
       themes: light dark
+      # Capture the iPad walkthrough through XCTest when simctl stalls on its large display.
+      ios-xctest-capture: ipad
       android-devices: |
         device=pixel, os=36, orientation=portrait, slug=phone
         device=medium_tablet, os=36, orientation=landscape, slug=tablet

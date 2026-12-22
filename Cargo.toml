@@ -1,6 +1,6 @@
 [package]
 name = "stanza-redux"
-version.workspace = true
+version = "2.2.15"
 edition = "2024"
 license = "GPL-2.0-or-later"
 # Generates typed `res::` constants from `resource/` (see build.rs).
@@ -75,9 +75,6 @@ unwrap_used = "warn"
 
 
 [workspace]
-
-[workspace.package]
-version = "2.2.15"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 digest-io = "0.1"
