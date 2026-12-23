@@ -75,12 +75,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72b3254f16251a8381aa12e40e3c4d2f0199f8c6508fbecb9d91f575e0fbb8c6"
 
 [[package]]
-name = "base64"
-version = "0.23.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -668,11 +662,12 @@ dependencies = [
 
 [[package]]
 name = "day-piece-webdav-settings"
-version = "0.3.5"
+version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "01e178d79a3eb67a76f2dbbec721aa14af4c921babd23cbe9c7349cecfee234c"
+checksum = "999556a7fa15b5a4dad79c269411bd45101645eb05b4233dd97714a1ce593d72"
 dependencies = [
  "day-app",
+ "day-build",
  "day-piece-settings",
  "day-webdav",
 ]
@@ -683,7 +678,7 @@ version = "0.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a09ce0a595f4678cf387900ab7165b7620df28d57c4d799ef9983c683bdfb45"
 dependencies = [
- "base64 0.22.1",
+ "base64",
  "cc",
  "day-async",
  "day-build",
@@ -1054,9 +1049,9 @@ dependencies = [
 
 [[package]]
 name = "day-webdav"
-version = "0.3.5"
+version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "19571cdf95da9b5542cc337aa59e3c78f12148ffdc344355d3ae3cb605d07bc4"
+checksum = "f5876cf9684846d05f6f6960813c7c02d12dcc9a680485573b64ec03fba32dbc"
 dependencies = [
  "atomic-waker",
  "day-async",
@@ -3433,7 +3428,6 @@ name = "stanza-redux"
 version = "2.2.15"
 dependencies = [
  "async-lock",
- "base64 0.23.1",
  "day-app",
  "day-build",
  "day-part-filesystem",
@@ -3445,6 +3439,7 @@ dependencies = [
  "day-piece-settings",
  "day-piece-webdav-settings",
  "day-piece-webview",
+ "day-process",
  "day-sync",
  "day-sync-webdav",
  "day-toolkit-dom",
@@ -3798,9 +3793,9 @@ checksum = "3a3b425286980a367278453f3b6d28cdcb134b574e5a35824a6ff5eebad50bb6"
 
 [[package]]
 name = "uuid"
-version = "1.29.3"
+version = "1.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+checksum = "22fba122fa19a06b197404c06a270ca3f71336b6be37e3caacbb1f8060bd844b"
 dependencies = [
  "getrandom 0.4.4",
  "js-sys",
@@ -4195,9 +4190,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.10.0"
+version = "9.10.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9fffaf455379727f22cc7e9c3cbb53957829e61d7d92d8462d626e7f9114d304"
+checksum = "2818a6b0a5ec71ca380f55ac6af397b26bfdb8e3764115e2e628245e096a6611"
 dependencies = [
  "constant_time_eq",
  "crc32fast",
