@@ -40,7 +40,7 @@
     },
     {
       "id": "project-gutenberg",
-      "url": "https://www.gutenberg.org/ebooks/search.opds/",
+      "url": "https://www.gutenberg.org/opds/",
       "name": "Project Gutenberg",
       "description": {
         "en": "More than 75,000 free public-domain ebooks.",

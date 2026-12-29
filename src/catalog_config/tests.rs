@@ -46,7 +46,7 @@ fn disabling_and_reenabling_defaults_preserves_reader_choices() {
     let enabled = parse(&document);
     let db = Library::with_driver(day_persistence::Sqlite::memory()).unwrap();
     db.sync_defaults(&enabled).unwrap();
-    let gutenberg = "https://www.gutenberg.org/ebooks/search.opds/";
+    let gutenberg = "https://www.gutenberg.org/opds/";
     assert!(db.catalogs().iter().any(|c| c.url == gutenberg));
     let mut personal = db.catalogs();
     personal.push(crate::opds::Link {

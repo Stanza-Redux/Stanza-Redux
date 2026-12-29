@@ -183,13 +183,10 @@ The built-in sources currently deny cross-origin favicon fetches, so web uses th
 summary, result counts, and navigation descriptions. Pull down on a mobile catalog list to refresh it. If a feed fails to load, choose **Try again**.
 The root offers Add when the saved catalog list is empty.
 
-New libraries use Project Gutenberg's documented public entry point,
-`https://www.gutenberg.org/ebooks/search.opds/`. Existing saved subscriptions remain intact.
-Gutenberg's [feed documentation](https://www.gutenberg.org/ebooks/offline_catalogs.html)
-says the XML service is expected to retire in 2027 in favor of a JSON OPDS 2 service. Its
-preview, `https://opds-test.pglaf.org/opds/`, was exercised on 2026-10-14 (shelves, bookshelves,
-subjects, search, facets, paging, publication detail and acquisition) and can be added through
-**Add**; it is not a default until Gutenberg publishes it. Native requests include the contact
+The Project Gutenberg default uses its [OPDS 2 feed](https://www.gutenberg.org/opds/).
+Existing libraries that still follow this default switch from the old Atom feed when
+Stanza next fetches the catalog list. Reader-added and renamed subscriptions stay unchanged,
+and removed defaults stay removed. Native requests include the contact
 URL required by Gutenberg's [OPDS terms](https://www.gutenberg.org/policy/terms_of_use.html#opds-feed);
 browsing and pagination remain user initiated. Web access still depends on each resource's
 CORS policy.
