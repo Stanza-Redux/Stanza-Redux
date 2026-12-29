@@ -9,7 +9,7 @@ import path from 'node:path';
 import {installResourceFixture} from './reader-resources.mjs';
 const {chromium,webkit}=createRequire(path.join(process.env.PLAYWRIGHT_ROOT||process.cwd(),'anchor.cjs'))('playwright');
 const root=path.resolve('resource/assets/reader');
-for(const engine of [chromium,webkit])test(`${engine.name()}: text keeps its vertical margins across reflow`,async()=>{
+for(const engine of [chromium,webkit])test(`${engine.name()}: text keeps its margins across safe area changes and reflow`,async()=>{
  const server=createServer(async(req,res)=>{try{const name=req.url==='/'?'/index.html':req.url;if(name.includes('..'))throw Error();res.setHeader('Content-Type',name.endsWith('.js')?'text/javascript':'text/html');res.end(await readFile(root+name))}catch{res.writeHead(404).end()}});
  await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await engine.launch();
  try{
@@ -36,6 +36,29 @@ for(const engine of [chromium,webkit])test(`${engine.name()}: text keeps its ver
    const first=Math.min(...bounds.rects.map(r=>r.top));assert.ok(first<inset+20*1.6,JSON.stringify({first,inset}));
   };
   await settled();await check();
+  // Synthetic side insets like the Duo's. A page turn must not accumulate
+  // the difference between the left and right margins.
+  for (const [left,right] of [[0,84],[84,0],[0,0]]) {
+   await page.locator('#safe-area-probe').evaluate((el,[l,r])=>{
+    el.style.paddingLeft=l+'px';el.style.paddingRight=r+'px';
+    // Only the side swap preserves the probe's width. The other changes
+    // must trigger reflow through ResizeObserver alone.
+    if(l)window.dispatchEvent(new Event('resize'));
+   },[left,right]);
+   const margins=[Math.max(24,left),Math.max(24,right)];
+   await page.waitForFunction(([l,r])=>{
+    const s=getComputedStyle(document.getElementById('book').contentDocument.documentElement);
+    return parseFloat(s.paddingLeft)===l&&parseFloat(s.paddingRight)===r&&parseFloat(s.columnGap)===l+r;
+   },margins);
+   await page.evaluate(()=>stanza.next());await settled();
+   const edges=await page.evaluate(()=>{
+    const f=document.getElementById('book');
+    return [...f.contentDocument.querySelectorAll('p')].flatMap(p=>[...p.getClientRects()])
+     .filter(r=>r.right>0&&r.left<f.clientWidth).map(r=>[r.left,f.clientWidth-r.right]);
+   });
+   assert.ok(edges.length);
+   for(const [l,r] of edges)assert.ok(Math.abs(l-margins[0])<=1&&Math.abs(r-margins[1])<=1,JSON.stringify({l,r,margins}));
+  }
   // The default clears the bars on a phone held upright, here with an iPhone's safe areas.
   const clears=await page.evaluate(()=>{const s=getComputedStyle(document.getElementById('book').contentDocument.documentElement);return parseFloat(s.paddingTop)>=document.getElementById('toolbar').offsetHeight&&parseFloat(s.paddingBottom)>=document.getElementById('footer').offsetHeight});
   assert.ok(clears,'The default vertical margin must clear the toolbar and footer');

@@ -19,7 +19,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;border
 html,body{height:100dvh}iframe{height:100dvh}
 #toolbar{padding-top:calc(5px + env(safe-area-inset-top));padding-left:calc(10px + env(safe-area-inset-left));padding-right:calc(10px + env(safe-area-inset-right))}
 #footer{padding-bottom:calc(3px + env(safe-area-inset-bottom));padding-left:calc(12px + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
-#contents-panel{padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
+#contents-panel{padding-left:max(20px,calc((100vw - 720px)/2),env(safe-area-inset-left));padding-right:max(20px,calc((100vw - 720px)/2),env(safe-area-inset-right));padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .contents-heading{top:calc(-16px - env(safe-area-inset-top));padding-top:calc(12px + env(safe-area-inset-top))}
 #contents-list button{text-align:start}#contents-search:focus-visible,#chapter-progress:focus-visible{outline:2px solid var(--ink);outline-offset:3px}
 #position-text{min-width:0;display:flex;flex-direction:column;gap:3px}#chapter-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;opacity:.7;font-size:1rem}

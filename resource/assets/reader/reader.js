@@ -13,7 +13,18 @@ let frame=document.getElementById('book');let book=null,prefs={},chapter=0,page=
 let measuredChrome='', measuredInsets='';
 // The screen's safe areas (notch, home indicator), which no margin setting puts text under.
 let safeProbe=null;
-function safeArea(){if(!safeProbe){safeProbe=document.createElement('div');safeProbe.setAttribute('aria-hidden','true');safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)';document.body.append(safeProbe)}const s=getComputedStyle(safeProbe);return [parseFloat(s.paddingTop)||0,parseFloat(s.paddingBottom)||0]}
+function safeArea(){
+ if(!safeProbe){
+  safeProbe=document.createElement('div');
+  safeProbe.id='safe-area-probe';
+  safeProbe.setAttribute('aria-hidden','true');
+  safeProbe.style.cssText='position:fixed;visibility:hidden;pointer-events:none;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+  document.body.append(safeProbe);
+  chromeObserver.observe(safeProbe,{box:'border-box'});
+ }
+ const s=getComputedStyle(safeProbe);
+ return [s.paddingTop,s.paddingRight,s.paddingBottom,s.paddingLeft].map(v=>parseFloat(v)||0);
+}
 function chromeSize(){return [document.getElementById('toolbar').offsetHeight,document.getElementById('footer').offsetHeight]}
 function event(type,data={}){const a=document.getElementById('event');a.href='stanza://'+type+'?data='+encodeURIComponent(JSON.stringify(data));a.click()}
 const resourceRoot=new URL('../book/',location.href);
@@ -145,17 +156,21 @@ function applyPrefs(doc,scrolling=false){
  // color-mix() left the toolbar and footer with no background before Safari 16.2.
  root.setProperty('--paper-rgb',channels(colors.bg));root.setProperty('--ink-rgb',channels(colors.fg));document.body.style.background=colors.bg;
  const cols=scrolling?1:columnCount(prefs.columns,width,height),gap=Math.max(12,prefs.margin||24),font=FONTS[prefs.font||0]||FONTS[0];
+ const insets=safeArea(),[safeTop,safeRight,safeBottom,safeLeft]=insets;
+ measuredInsets=insets.join(',');
+ // The space between successive pages must equal their two outer margins
+ // combined so a page turn still advances exactly one viewport.
+ const left=Math.max(gap,safeLeft),right=Math.max(gap,safeRight),columnGap=left+right;
  // An explicit column width: iOS 18's WebKit lays out no columns at all for a column-count of 1
  // with an auto width, so a chapter ran down past the page instead of across pages.
- const colWidth=Math.max(1,Math.floor((width-gap*2-(cols-1)*gap*2)/cols));
+ const colWidth=Math.max(1,Math.floor(width/cols-columnGap));
  // Fixed control-height guesses miss iOS safe areas and wrapped/localized chrome.
  // Measure even while controls are hidden: opacity/transform leave their layout size
  // intact, so revealing them never covers text or changes the current page.
  // The vertical margin is a share of the page's height above and below the text (0.25 leaves
  // the middle half; the bars cover what they overlap until hidden), never less than the safe areas.
  measuredChrome=chromeSize().join(',');
- const [safeTop,safeBottom]=safeArea(),vertical=Math.min(0.25,Math.max(0,prefs.vertical_margin??0.15)),margin=vertical*height;
- measuredInsets=[safeTop,safeBottom].join(',');
+ const vertical=Math.min(0.25,Math.max(0,prefs.vertical_margin??0.15)),margin=vertical*height;
  const topInset=Math.round(Math.max(safeTop,margin)),bottomInset=Math.round(Math.max(safeBottom,margin));
  doc.documentElement.style.cssText=`--USER__fontSize:${prefs.size||20}px;--USER__fontFamily:${font};--USER__fontOverride:readium-font-on;--USER__advancedSettings:readium-advanced-on;--USER__lineHeight:${prefs.line||1.6};--USER__colCount:${cols};--USER__textAlign:${prefs.justified?"justify":"start"};--USER__bodyHyphens:${prefs.hyphenation===false?"none":"auto"};--USER__backgroundColor:${colors.bg};--USER__textColor:${colors.fg};`;
  // `overflow-wrap:anywhere`: a run with no break in it (Alice's asterisms are stars joined by
@@ -172,8 +187,8 @@ function applyPrefs(doc,scrolling=false){
  }
  if(!doc.stanzaPrefs){doc.stanzaPrefs=doc.createElement('style');doc.head.append(doc.stanzaPrefs)}
  const geometry=scrolling
-  ? `height:auto!important;min-height:0!important;max-height:none!important;width:100%!important;padding:0 ${gap}px!important;columns:auto!important;overflow:hidden!important;`
-  : `height:${height}px!important;min-height:${height}px!important;max-height:${height}px!important;width:${width}px!important;min-width:${width}px!important;max-width:${width}px!important;box-sizing:border-box!important;padding:${topInset}px ${gap}px ${bottomInset}px!important;margin:0!important;column-count:${cols}!important;column-gap:${gap*2}px!important;column-width:${colWidth}px!important;column-fill:auto!important;overflow:hidden!important;`;
+  ? `height:auto!important;min-height:0!important;max-height:none!important;width:100%!important;padding:0 ${right}px 0 ${left}px!important;columns:auto!important;overflow:hidden!important;`
+  : `height:${height}px!important;min-height:${height}px!important;max-height:${height}px!important;width:${width}px!important;min-width:${width}px!important;max-width:${width}px!important;box-sizing:border-box!important;padding:${topInset}px ${right}px ${bottomInset}px ${left}px!important;margin:0!important;column-count:${cols}!important;column-gap:${columnGap}px!important;column-width:${colWidth}px!important;column-fill:auto!important;overflow:hidden!important;`;
  doc.stanzaPrefs.textContent=`html:root{${geometry}box-sizing:border-box!important;margin:0!important;background:${colors.bg}!important;color:${colors.fg}!important}body{${scrolling?'display:flow-root!important;height:auto!important;min-height:0!important;max-height:none!important;':''}margin:0!important;padding:0!important;max-width:none!important;min-width:0!important;overflow-wrap:anywhere!important;font-family:${font}!important;font-size:${prefs.size||20}px!important;line-height:${prefs.line||1.6}!important;background:transparent!important;color:inherit!important}p{line-height:inherit!important;text-align:${prefs.justified?"justify":"start"}!important;hyphens:${prefs.hyphenation===false?"none":"auto"}!important;-webkit-hyphens:${prefs.hyphenation===false?"none":"auto"}!important;margin-block-end:${prefs.paragraph_spacing??0.6}em!important}body>:last-child,body>:last-child>:last-child,body>:last-child>:last-child>:last-child{margin-block-end:0!important}img,svg{max-width:100%!important;max-height:${Math.max(1,height-topInset-bottomInset-(prefs.size||20)*(prefs.line||1.6))}px!important;object-fit:contain}${scrolling?'body::after{content:"";display:block;height:.65em}':''}a{color:inherit}*{animation:none!important;transition:none!important}`;
 }
 // Count the chapter's pages at the current styles and turn to the one at `progress` (or the
@@ -533,7 +548,7 @@ function reflow(){clearTimeout(resizing);resizing=setTimeout(()=>{
 },150)}
 window.addEventListener('resize',reflow);
 // Safe-area changes and text wrapping can resize chrome without a window resize.
-const chromeObserver=new ResizeObserver(()=>{if(book&&chromeSize().join(',')!==measuredChrome)reflow()});
+const chromeObserver=new ResizeObserver(()=>{if(book&&(chromeSize().join(',')!==measuredChrome||safeArea().join(',')!==measuredInsets))reflow()});
 for(const id of ['toolbar','footer'])chromeObserver.observe(document.getElementById(id),{box:'border-box'});
 // The host's navigation delegate (or browser load hook) must be installed first.
 let tries=0;const start=setInterval(()=>{if(book||++tries>50){clearInterval(start);return}event('ready')},150);
