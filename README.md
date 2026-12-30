@@ -121,6 +121,25 @@ After a download, reading works without a connection. A deliberate move backward
 When devices record conflicting reading positions offline, reopening the book offers the
 available locations. Removing a book from the library propagates to the other devices.
 
+**Allow limited networks** in Sync settings defaults to on for each device. **Sync now**
+and opening a book manually can use cellular, personal hotspots and Low Data Mode.
+This includes offline downloads requested by **Keep all books offline** during a manual
+sync. Scheduled sync, reading-position updates and automatic reopening wait for an
+unrestricted connection. Turn off the switch to restrict manual transfers as well.
+
+To add a book with another WebDAV client, upload the EPUB directly into the app folder’s
+`books/` directory (by default `Stanza-Redux/books/`). A native app checks that directory on
+each full sync, including **Settings → Sync → Sync now**. One updated device can add the
+title to the shared catalog for all devices. Open the title to download it for offline
+reading, or enable **Keep all books offline**.
+
+Discovery reads new EPUBs up to 64 MiB, extracts their embedded metadata and identifies
+each edition by its contents. It skips subfolders, hidden files, unsafe filenames and
+unreadable books. Identical copies do not reset progress or restore removed entries.
+To restore a removed book, use **Open Book** in Stanza. Use a portable filename ending in
+`.epub` to keep the uploaded name. If the name conflicts with an existing claim or needs
+a compatible spelling, Stanza can create a separate copy and leaves the original in place.
+
 Open `books/` in the app’s WebDAV folder to browse or download ordinary EPUBs. Native
 devices use the same title-based filenames in `day-fs/books/`. For example, a book titled
 *Pride and Prejudice* appears as `books/Pride and Prejudice.epub`. A conflicting edition
@@ -137,7 +156,7 @@ confirmed on the server, Remove offers **This device only**, **This device and s
 leaves other libraries intact. Server removal publishes the shared deletion before removing
 the verified remote EPUB; interrupted removals retry. Books not yet synchronized keep the
 ordinary local confirmation. Files retained by older versions are not purged retroactively.
-Use Stanza to import books and make catalog changes.
+Use Stanza for removals and changes to existing entries.
 Other WebDAV clients can open or copy an EPUB directly. Moving or editing the server copy
 will break its stored reference. Interrupted whole-file transfers retry from the beginning.
 
@@ -152,8 +171,9 @@ The live version runs the same two-library scenario with real HTTP. Create a dis
 collection named `stanza-fixture-<unique suffix>` on a local WebDAV server at
 `127.0.0.1`. Set `STANZA_TEST_DAV` to its full URL and provide its test account via
 `STANZA_TEST_USER` and `STANZA_TEST_PASSWORD`. Run
-`cargo test --lib dav_library_roundtrip -- --ignored`. Delete the disposable collection
-afterward. The test expects an empty collection for each run.
+`cargo test --lib dav_library_roundtrip -- --ignored` for replication or
+`cargo test --lib dav_external_upload -- --ignored` for discovery. Use a separate empty
+collection for each run and delete the disposable collections afterward.
 
 ## Opening EPUB documents
 

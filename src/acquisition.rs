@@ -299,7 +299,7 @@ pub fn controls(
                     .enabled(move || !a.busy.get())
                     .action(move || {
                         if let Some(id) = owned.get() {
-                            a.load(id);
+                            a.load(id, true);
                         }
                     })
                     .id(id!(read_catalog_book))

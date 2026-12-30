@@ -109,6 +109,11 @@ impl Failure {
             Hint::Credentials => res::str::dav_credentials(),
             Hint::Capacity => res::str::dav_capacity(),
             Hint::Network => match self.code.as_str() {
+                "network.expensive" | "network.constrained"
+                    if super::MANUAL_LIMITED_NETWORKS.get() =>
+                {
+                    res::str::dav_restricted_manual(res::str::dav_sync_now().format())
+                }
                 "network.expensive" => res::str::dav_metered(),
                 "network.constrained" => res::str::dav_data_saver(),
                 "network.cellular" => res::str::dav_cellular(),

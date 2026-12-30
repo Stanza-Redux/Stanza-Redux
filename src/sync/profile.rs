@@ -42,7 +42,7 @@ pub(super) fn book_id(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-fn key(field: &str, book: &str, item: &str) -> RecordKey {
+pub(super) fn key(field: &str, book: &str, item: &str) -> RecordKey {
     RecordKey {
         model: PROFILE.into(),
         field: field.into(),

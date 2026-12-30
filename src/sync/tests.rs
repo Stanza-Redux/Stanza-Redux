@@ -178,6 +178,12 @@ async fn two_devices(dav: &dyn Store) {
     let ci = Identity::join(space).unwrap();
     let cr = open(&cp, &ci).await.unwrap();
     metadata(&cr, dav).await.unwrap();
+    // A file retained by a prior release must not resurrect its compacted deletion.
+    assert!(
+        !discovery::discover(&cr, dav, vec![(named.to_owned(), None)])
+            .await
+            .unwrap()
+    );
     assert!(
         Library::with_driver(Sqlite::at(cp))
             .unwrap()
@@ -192,9 +198,7 @@ async fn two_devices(dav: &dyn Store) {
 fn sync_two_libraries_and_resume_offline() {
     block_on(two_devices(&day_sync::MemoryStore::default()));
 }
-#[test]
-#[ignore = "requires a disposable DAV collection and synthetic account"]
-fn dav_library_roundtrip() {
+fn fixture_account() -> (String, String, String) {
     let url = std::env::var("STANZA_TEST_DAV").unwrap();
     let password = std::env::var("STANZA_TEST_PASSWORD").unwrap();
     let server = url::Url::parse(&url).unwrap();
@@ -209,6 +213,13 @@ fn dav_library_roundtrip() {
             .starts_with("stanza-fixture-")
     );
     let user = std::env::var("STANZA_TEST_USER").unwrap();
+    (url, user, password)
+}
+
+#[test]
+#[ignore = "requires a disposable DAV collection and synthetic account"]
+fn dav_library_roundtrip() {
+    let (url, user, password) = fixture_account();
     let dav = client(&url, user.clone(), password, Policy::default()).unwrap();
     block_on(async {
         dav.client().check_writable_collection().await.unwrap();
@@ -612,4 +623,227 @@ async fn claim_colliding_names(dav: &dyn Store) {
         claim_name(dav, suffix.clone(), loser).await.unwrap(),
         Some(suffix)
     );
+}
+
+#[test]
+fn external_upload_registers_once_and_respects_removals() {
+    block_on(async {
+        let temp = tempfile::tempdir().unwrap();
+        let dav = day_sync::MemoryStore::new();
+        let dir = ["books".to_owned()];
+        dav.ensure_directory(&dir).await.unwrap();
+        let space = descriptor(&dav, None).await.unwrap();
+        let ap = temp.path().join("a.db");
+        let bp = temp.path().join("b.db");
+        let ar = open(&ap, &Identity::join(space.clone()).unwrap())
+            .await
+            .unwrap();
+        let br = open(&bp, &Identity::join(space.clone()).unwrap())
+            .await
+            .unwrap();
+        let a = Library::with_driver(Sqlite::at(&ap)).unwrap();
+        let b = Library::with_driver(Sqlite::at(&bp)).unwrap();
+        metadata(&ar, &dav).await.unwrap();
+        let bytes = crate::sample_book().unwrap();
+        let book = crate::epub::parse(&bytes).unwrap();
+        let name = "A reader’s upload (1).epub";
+        let alias = "Z duplicate.epub";
+        dav.put(&dir, name, bytes.clone()).await.unwrap();
+        dav.put(&dir, alias, bytes.clone()).await.unwrap();
+        dav.put(&dir, "0 incomplete.epub", b"unfinished".to_vec())
+            .await
+            .unwrap();
+        let listing = || {
+            vec![
+                (alias.to_owned(), Some("alias".to_owned())),
+                (name.to_owned(), None),
+                ("0 incomplete.epub".to_owned(), Some("partial".to_owned())),
+            ]
+        };
+        let originals = dav.objects(&dir);
+        assert!(discovery::discover(&ar, &dav, listing()).await.unwrap());
+        metadata(&ar, &dav).await.unwrap();
+        descriptions(&ar, &dav, temp.path()).await.unwrap();
+        a.check_external().unwrap();
+        assert_eq!(a.books().len(), 1);
+        assert_eq!(a.book(&book.id).unwrap().title, book.title);
+        assert_eq!(a.metadata(&book.id).unwrap().authors, book.metadata.authors);
+        assert_eq!(originals, dav.objects(&dir));
+        // A second device needs only ordinary catalog sync to open the original file.
+        metadata(&br, &dav).await.unwrap();
+        descriptions(&br, &dav, temp.path()).await.unwrap();
+        b.check_external().unwrap();
+        assert_eq!(b.book(&book.id).unwrap().author, book.author);
+        let local = temp.path().join("local");
+        materialize(&b, &dav, &space.id, &book.id, &local, false)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(local.join(name)).unwrap(), bytes);
+        a.position(&book.id, 1, 0.25).unwrap();
+        metadata(&ar, &dav).await.unwrap();
+        assert!(!discovery::discover(&ar, &dav, listing()).await.unwrap());
+        assert_eq!(a.book(&book.id).unwrap().progress, 0.25);
+        deletion::remove_from_replica(&ar, book.id.clone(), false)
+            .await
+            .unwrap();
+        let aliases = || vec![(alias.to_owned(), None), (name.to_owned(), None)];
+        assert!(!discovery::discover(&ar, &dav, aliases()).await.unwrap());
+        a.check_external().unwrap();
+        assert!(a.books().is_empty());
+        metadata(&br, &dav).await.unwrap();
+        deletion::remove_from_replica(&br, book.id.clone(), true)
+            .await
+            .unwrap();
+        metadata(&br, &dav).await.unwrap();
+        assert!(dav.get(&dir, name).await.unwrap().is_none());
+        assert!(dav.get(&dir, alias).await.unwrap().is_some());
+        assert!(!discovery::discover(&br, &dav, aliases()).await.unwrap());
+        b.check_external().unwrap();
+        assert!(b.books().is_empty());
+        ar.close().await.unwrap();
+        br.close().await.unwrap();
+    });
+}
+
+#[test]
+fn changed_upload_retries_after_invalid_epub_and_handles_uppercase_extension() {
+    block_on(async {
+        let temp = tempfile::tempdir().unwrap();
+        let dav = day_sync::MemoryStore::new();
+        let dir = ["books".to_owned()];
+        dav.ensure_directory(&dir).await.unwrap();
+        let path = temp.path().join("library.db");
+        let r = open(&path, &Identity::create_space_for(PROFILE).unwrap())
+            .await
+            .unwrap();
+        let db = Library::with_driver(Sqlite::at(&path)).unwrap();
+        let name = "External.EPUB";
+        let listing = |tag: &str| vec![(name.to_owned(), Some(tag.to_owned()))];
+        dav.put(&dir, name, vec![0]).await.unwrap();
+        assert!(!discovery::discover(&r, &dav, listing("v1")).await.unwrap());
+        let bytes = crate::sample_book().unwrap();
+        for ignored in [
+            ".hidden.epub",
+            "../unsafe.epub",
+            "nested/book.epub",
+            "notes.txt",
+        ] {
+            dav.put(&dir, ignored, bytes.clone()).await.unwrap();
+        }
+        dav.put(&dir, name, bytes.clone()).await.unwrap();
+        let mut repeated = listing("v1");
+        repeated.extend(
+            dav.objects(&dir)
+                .into_keys()
+                .filter(|n| n != name)
+                .map(|n| (n, None)),
+        );
+        assert!(!discovery::discover(&r, &dav, repeated).await.unwrap());
+        db.check_external().unwrap();
+        assert!(db.books().is_empty());
+        assert!(discovery::discover(&r, &dav, listing("v2")).await.unwrap());
+        db.check_external().unwrap();
+        assert_eq!(db.books().len(), 1);
+        assert_eq!(dav.get(&dir, name).await.unwrap().unwrap(), bytes);
+        r.close().await.unwrap();
+    });
+}
+
+#[test]
+#[ignore = "requires an empty disposable DAV collection and synthetic account"]
+fn dav_external_upload() {
+    let (url, user, password) = fixture_account();
+    let root = client(&url, user, password, Policy::default()).unwrap();
+    let dav = layout(root.clone(), true).unwrap();
+    block_on(async {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("library.db");
+        let space = descriptor(&dav, None).await.unwrap();
+        let r = open(&path, &Identity::join(space.clone()).unwrap())
+            .await
+            .unwrap();
+        let db = Library::with_driver(Sqlite::at(&path)).unwrap();
+        metadata(&r, &dav).await.unwrap();
+        // A missing books folder is normal on first sync.
+        assert!(!discovery::scan(&r, &dav).await.unwrap());
+        let dir = ["books".into()];
+        root.ensure_directory(&dir).await.unwrap();
+        let name = "External édition #1.epub";
+        let bytes = crate::sample_book().unwrap();
+        let id = crate::sha256_hex(&bytes);
+        root.put(&dir, name, bytes.clone()).await.unwrap();
+        assert!(discovery::scan(&r, &dav).await.unwrap());
+        metadata(&r, &dav).await.unwrap();
+        assert!(!discovery::scan(&r, &dav).await.unwrap());
+        descriptions(&r, &dav, temp.path()).await.unwrap();
+        db.check_external().unwrap();
+        assert_eq!(db.books().len(), 1);
+        assert!(db.metadata(&id).is_some());
+        assert_eq!(root.list(&dir).await.unwrap(), vec![name]);
+        let local = temp.path().join("offline");
+        materialize(&db, &dav, &space.id, &id, &local, false)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(local.join(name)).unwrap(), bytes);
+        r.close().await.unwrap();
+    });
+}
+
+#[test]
+fn manual_sync_can_list_books_on_limited_networks() {
+    use day_sync::documents::DocumentStore;
+    use day_sync_webdav::webdav::http::{
+        self,
+        simulation::{Conditions, Reply, Simulation},
+    };
+
+    // A synthetic DAV collection and network path. No credentials or server needed.
+    day_piece_settings::install_store(day_piece_settings::MemoryStore::default());
+    let sim = Simulation::new();
+    sim.set_conditions(Conditions {
+        network: http::NetworkConditions {
+            expensive: Some(true),
+            constrained: Some(true),
+        },
+        ..Conditions::default()
+    });
+    sim.handle(
+        |_, _| true,
+        |_| {
+            Ok(Reply::new(
+                207,
+                br#"<D:multistatus xmlns:D="DAV:">
+        <D:response><D:href>/dav/books/</D:href><D:propstat><D:prop>
+          <D:resourcetype><D:collection/></D:resourcetype>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+        <D:response><D:href>/dav/books/Fixture.epub</D:href><D:propstat><D:prop>
+          <D:resourcetype/>
+        </D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>
+    </D:multistatus>"#,
+            ))
+        },
+    );
+    let list = |manual| {
+        let session = http::Session::new();
+        session.set_simulation(Some(sim.clone()));
+        let dav = WebDavStore::new(
+            Client::builder(Endpoint::new("https://fixture.invalid/dav/").unwrap())
+                .session(session)
+                .policy(sync_policy(manual))
+                .build(),
+        );
+        block_on(dav.index(&["books".into()]))
+    };
+    assert_eq!(list(true).unwrap(), vec![("Fixture.epub".into(), None)]);
+    assert_eq!(
+        list(false).unwrap_err().kind,
+        day_sync::StoreErrorKind::Unavailable
+    );
+    MANUAL_LIMITED_NETWORKS.set(false);
+    assert_eq!(
+        list(true).unwrap_err().kind,
+        day_sync::StoreErrorKind::Unavailable
+    );
+    assert_eq!(sim.requests().len(), 1);
+    MANUAL_LIMITED_NETWORKS.reset();
 }

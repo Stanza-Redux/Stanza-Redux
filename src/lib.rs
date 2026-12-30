@@ -630,13 +630,15 @@ impl App {
         self.busy.set(false);
         self.status.set(String::new());
     }
-    fn load(self, id: String) {
+    fn load(self, id: String, manual: bool) {
+        #[cfg(target_arch = "wasm32")]
+        let _ = manual;
         self.busy.set(true);
         day::task(async move {
             #[cfg(not(target_arch = "wasm32"))]
-            sync::before_open().await;
+            sync::before_open(manual).await;
             #[cfg(not(target_arch = "wasm32"))]
-            if let Err(error) = sync::ensure_book(&id).await {
+            if let Err(error) = sync::ensure_book(&id, manual).await {
                 self.error(AppError::detail(res::str::dav_failed, error));
                 return;
             }
@@ -1170,7 +1172,7 @@ fn reopen_last_book(a: App) {
             .get_untracked()
             .is_some_and(|db| db.book(&id).is_some())
     {
-        a.load(id);
+        a.load(id, false);
     }
     on_lifecycle(Lifecycle::DidEnterBackground, move || {
         if a.reader_open.get_untracked().is_some()
@@ -1448,7 +1450,7 @@ fn local_details(a: App, book: Saved) -> impl Piece {
         button(res::str::open_book())
             .prominent()
             .enabled(move || !a.busy.get())
-            .action(move || a.load(id.clone()))
+            .action(move || a.load(id.clone(), true))
             .id(id!(open_local_book))
             .height(50.)
             .grow(Dimension::Width),

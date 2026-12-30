@@ -31,14 +31,14 @@ fn allowed() -> bool {
         && !matches!(status().get_untracked(), Phase::Failed(failure) if failure.pauses_retry())
         && RETRY.with(|retry| retry.get().is_none_or(|at| std::time::Instant::now() >= at))
 }
-async fn exchange() -> Attempt {
+async fn exchange(manual: bool) -> Attempt {
     let local = |error: Error| Failure::sync(Stage::Sync, &error);
     let Some(account) = setting().get_untracked() else {
         return Ok(());
     };
     let db = library().map_err(local)?;
     let replica = replica(&db, &account).await.map_err(local)?;
-    let dav = store(&account)?;
+    let dav = store(&account, manual)?;
     descriptor(&dav, Some(&account.identity))
         .await
         .map_err(local)?;
@@ -65,7 +65,7 @@ fn request(mut delay: u32) {
             }
             REQUESTS.with(|state| state.borrow_mut().begin());
             if allowed() {
-                report(exchange().await);
+                report(exchange(false).await);
             }
             if !REQUESTS.with(|state| state.borrow_mut().again()) {
                 break;
@@ -80,12 +80,12 @@ pub(crate) fn changed() {
 pub(crate) fn flush() {
     request(0);
 }
-pub(crate) async fn before_open() {
+pub(crate) async fn before_open(manual: bool) {
     if !allowed() {
         return;
     }
     // Offline reading must remain available even when a server cannot be reached.
-    let result = futures_lite::future::race(async { Some(exchange().await) }, async {
+    let result = futures_lite::future::race(async { Some(exchange(manual).await) }, async {
         day::sleep(5_000).await;
         None
     })

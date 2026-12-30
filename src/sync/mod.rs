@@ -3,12 +3,14 @@
 //! another collection. Passwords live in the native keychain, identity beside the journal.
 mod deletion;
 mod diagnostics;
+mod discovery;
 mod profile;
 mod progress;
 mod schedule;
 use crate::{App, res, storage::Library};
 use day::prelude::*;
 use day_persistence::{DbError, Sqlite, SqliteConnectionExt, Value};
+use day_piece_webdav_settings::activity::{MANUAL_LIMITED_NETWORKS, sync_policy};
 use day_sync::{Error, Identity, Replica, Space as SyncSpace, Store, assets};
 use day_sync_webdav::{
     WebDavStore,
@@ -109,13 +111,13 @@ fn credential(a: &Account) -> String {
         crate::sha256_hex(a.username.as_bytes())
     )
 }
-fn store(a: &Account) -> std::result::Result<WebDavStore, Failure> {
+fn store(a: &Account, manual: bool) -> std::result::Result<WebDavStore, Failure> {
     let secret = day_part_keychain::get(&credential(a)).map_err(|_| Failure::keychain())?;
     let dav = client(
         &a.endpoint,
         a.username.clone(),
         secret.as_str().ok_or_else(Failure::keychain)?.to_owned(),
-        Policy::default(),
+        sync_policy(manual),
     )
     .map_err(|e| Failure::dav(Stage::Address, &e))?;
     layout(dav, a.grouped).map_err(|e| Failure::sync(Stage::Library, &e))
@@ -304,6 +306,46 @@ async fn claim_name(dav: &dyn Store, name: String, book: &str) -> Result<Option<
     }
     Ok((owner == book).then_some(spelling))
 }
+async fn publish_epub(
+    dav: &dyn Store,
+    book: &str,
+    preferred: &str,
+    source_path: &Path,
+) -> Result<assets::AssetRef> {
+    let total = std::fs::metadata(source_path).map_err(io)?.len();
+
+    for candidate in crate::shelf::candidates(preferred, book) {
+        let Some(name) = claim_name(dav, candidate, book).await? else {
+            continue;
+        };
+        let file = assets::AssetFile {
+            directory: "books".into(),
+            name,
+        };
+        if let Some(asset) = assets::upload_file(dav, file, source_path, book, |bytes| {
+            progress::transferred(Direction::Upload, book, bytes, total)
+        })
+        .await?
+        {
+            return Ok(asset);
+        }
+    }
+    Err(Error::Integrity)
+}
+async fn publish_metadata(dav: &dyn Store, stage: &Path, hash: &str) -> Result<assets::AssetRef> {
+    assets::upload_file(
+        dav,
+        assets::AssetFile {
+            directory: "stanza-redux-v1".into(),
+            name: format!("{hash}.json"),
+        },
+        stage,
+        hash,
+        |_| {},
+    )
+    .await?
+    .ok_or(Error::Integrity)
+}
 async fn upload_book(r: &Replica, dav: &dyn Store, book: &str, root: &Path) -> Result<()> {
     if !profile::book_id(book) {
         return Err(Error::InvalidWire);
@@ -360,29 +402,14 @@ async fn upload_book(r: &Replica, dav: &dyn Store, book: &str, root: &Path) -> R
                 .as_ref()
                 .and_then(|asset| asset.file.as_ref())
                 .map_or_else(|| crate::shelf::name(title, book), |file| file.name.clone());
-            let total = std::fs::metadata(source_path).map_err(io)?.len();
-            let mut published = None;
-            for candidate in crate::shelf::candidates(&preferred, book) {
-                let Some(name) = claim_name(dav, candidate, book).await? else {
-                    continue;
-                };
-                let file = assets::AssetFile {
-                    directory: "books".into(),
-                    name: name.clone(),
-                };
-                if let Some(asset) = assets::upload_file(dav, file, source_path, book, |bytes| {
-                    progress::transferred(Direction::Upload, book, bytes, total)
-                })
-                .await?
-                {
-                    if local && path != root.join(&name) {
-                        crate::shelf::adopt(root, book, &name).map_err(io)?;
-                    }
-                    published = Some(asset);
-                    break;
-                }
+            let asset = publish_epub(dav, book, &preferred, source_path).await?;
+            if local
+                && let Some(file) = &asset.file
+                && path != root.join(&file.name)
+            {
+                crate::shelf::adopt(root, book, &file.name).map_err(io)?;
             }
-            published.ok_or(Error::Integrity)?
+            asset
         }
     };
     let queued = source[3].clone();
@@ -406,18 +433,7 @@ async fn upload_book(r: &Replica, dav: &dyn Store, book: &str, root: &Path) -> R
         stage.write_all(details.as_bytes()).map_err(io)?;
         local_hash
     };
-    let metadata = assets::upload_file(
-        dav,
-        assets::AssetFile {
-            directory: "stanza-redux-v1".into(),
-            name: format!("{hash}.json"),
-        },
-        stage.path(),
-        &hash,
-        |_| {},
-    )
-    .await?
-    .ok_or(Error::Integrity)?;
+    let metadata = publish_metadata(dav, stage.path(), &hash).await?;
     let body = serde_json::to_string(&Field::File {
         epub: asset,
         metadata,
@@ -662,7 +678,7 @@ async fn materialize(
         crate::shelf::install_verified(root, book, &preferred, ready).map_err(io)?;
     Ok(Some(installed))
 }
-pub(crate) async fn ensure_book(book: &str) -> Result<()> {
+pub(crate) async fn ensure_book(book: &str, manual: bool) -> Result<()> {
     if !profile::book_id(book) {
         return Err(Error::InvalidWire);
     }
@@ -693,7 +709,7 @@ pub(crate) async fn ensure_book(book: &str) -> Result<()> {
     } else {
         let installed = materialize(
             &db,
-            &store(&a).map_err(|_| invalid())?,
+            &store(&a, manual).map_err(|_| invalid())?,
             a.identity.space(),
             book,
             &root,
@@ -816,7 +832,7 @@ async fn during_transfer<T>(
         db.check_external()?;
     }
 }
-async fn pass() -> Attempt {
+async fn pass(manual: bool) -> Attempt {
     progress::set(Work::Opening);
     let local = |e: Error| Failure::sync(Stage::Sync, &e);
     let db = library().map_err(local)?;
@@ -824,7 +840,7 @@ async fn pass() -> Attempt {
         .get_untracked()
         .ok_or_else(|| local(Error::WrongSpace))?;
     let r = replica(&db, &a).await.map_err(local)?;
-    let dav = store(&a)?;
+    let dav = store(&a, manual)?;
     dav.client().check_collection().await.map_err(|error| {
         Failure::dav(
             Stage::Probe(day_sync_webdav::webdav::ConnectionStep::OpenCollection),
@@ -834,7 +850,7 @@ async fn pass() -> Attempt {
     descriptor(&dav, Some(&a.identity))
         .await
         .map_err(|e| Failure::sync(Stage::Library, &e))?;
-    sync_library(db, r, dav).await.map_err(local)
+    sync_library(db, r, dav, manual).await.map_err(local)
 }
 /// Another device may have assigned the canonical filename while this copy was offline.
 async fn reconcile_names(db: &Library, root: &Path) -> Result<()> {
@@ -861,7 +877,7 @@ async fn reconcile_names(db: &Library, root: &Path) -> Result<()> {
     .await
     .map_err(|_| Error::Integrity)?
 }
-async fn sync_library(db: Library, r: Replica, dav: WebDavStore) -> Result<()> {
+async fn sync_library(db: Library, r: Replica, dav: WebDavStore, manual: bool) -> Result<()> {
     progress::set(Work::Metadata);
     metadata(&r, &dav).await?;
     db.check_external()?;
@@ -891,6 +907,16 @@ async fn sync_library(db: Library, r: Replica, dav: WebDavStore) -> Result<()> {
             metadata(&r, &dav).await?;
         }
     }
+    // Exchange after the transfer completes. A periodic metadata poll can suspend
+    // the transfer at any await point, so the transfer must not hold METADATA.
+    match during_transfer(discovery::scan(&r, &dav), &r, &dav, &db).await {
+        Ok(true) => {
+            progress::set(Work::Metadata);
+            metadata(&r, &dav).await?;
+        }
+        Ok(false) => {}
+        Err(e) => failure = Some(e),
+    }
     if let Err(e) = descriptions(&r, &dav, &root).await {
         failure = Some(e);
     }
@@ -913,7 +939,8 @@ async fn sync_library(db: Library, r: Replica, dav: WebDavStore) -> Result<()> {
                 bytes: 0,
                 total_bytes: 0,
             });
-            if let Err(error) = during_transfer(ensure_book(&book.id), &r, &dav, &db).await {
+            if let Err(error) = during_transfer(ensure_book(&book.id, manual), &r, &dav, &db).await
+            {
                 failure = Some(error);
             }
         }
@@ -937,12 +964,12 @@ fn finish(result: Attempt) {
         Err(failure) => Phase::Failed(failure),
     });
 }
-fn sync_now() {
+fn start_sync(manual: bool) {
     if status().get_untracked() == Phase::Working || setting().get_untracked().is_none() {
         return;
     }
     status().set(Phase::Working);
-    day::task(async { finish(pass().await) });
+    day::task(async move { finish(pass(manual).await) });
 }
 pub(crate) fn start(app: App) {
     let Some(db) = app.database.get_untracked() else {
@@ -968,7 +995,7 @@ pub(crate) fn start(app: App) {
                 Phase::Failed(failure) if failure.pauses_retry()
             ) && RETRY.with(|r| r.get().is_none_or(|t| std::time::Instant::now() >= t))
             {
-                sync_now();
+                start_sync(false);
             }
             day::sleep(delay).await;
             delay = if matches!(status().get_untracked(), Phase::Failed(_)) {
@@ -1023,6 +1050,8 @@ pub(crate) fn settings_group() -> day_piece_settings::Group {
             server_section: res::str::dav_server_section(),
             account_section: res::str::dav_account_section(),
             help: res::str::dav_help(),
+            manual_networks: res::str::dav_manual_limited_networks(),
+            manual_networks_note: res::str::dav_manual_limited_networks_note(),
             fields: day_piece_webdav_settings::Labels {
                 endpoint: res::str::dav_base_url(),
                 folder: res::str::dav_app_folder(),
@@ -1038,7 +1067,7 @@ pub(crate) fn settings_group() -> day_piece_settings::Group {
             status().set(Phase::Working);
             day::task(async move {
                 match connect(url, folder, username, password).await {
-                    Ok(()) => finish(pass().await),
+                    Ok(()) => finish(pass(true).await),
                     Err(e) => finish(Err(e)),
                 }
             });
@@ -1050,7 +1079,7 @@ pub(crate) fn settings_group() -> day_piece_settings::Group {
         Section::new()
             .title(res::str::dav_title())
             .row(
-                rows::action(res::str::dav_sync_now(), sync_now)
+                rows::action(res::str::dav_sync_now(), || start_sync(true))
                     .enabled(move || configured() && !busy())
                     .id(day::id!(dav_sync_now)),
             )

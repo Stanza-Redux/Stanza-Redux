@@ -11,6 +11,8 @@ CREATE INDEX IF NOT EXISTS stanza_values_book ON stanza_sync_values(book,field);
 CREATE TABLE IF NOT EXISTS stanza_sync_descriptions(book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,hash TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS stanza_sync_uploads(book TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS stanza_sync_remote_files(book TEXT PRIMARY KEY,body TEXT NOT NULL) WITHOUT ROWID;
+-- A strong WebDAV validator lets us skip an unchanged invalid file or duplicate alias.
+CREATE TABLE IF NOT EXISTS stanza_sync_inspected(name TEXT PRIMARY KEY,etag TEXT NOT NULL) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS stanza_sync_hidden(book TEXT PRIMARY KEY) WITHOUT ROWID;
 -- A DELETE may finish after re-import, or before the process records its response.
 -- Keep this independent of deletion intent, which re-import is allowed to cancel.
