@@ -10,7 +10,7 @@ flow:
   - assert_visible: { id: dav_username, skip_on: [web-dom] }
   - assert_visible: { id: dav_password, skip_on: [web-dom] }
   - assert_visible: { id: dav_status, skip_on: [web-dom] }
-  - scroll_to: { id: dav_manual_limited_networks, skip_on: [web-dom, ios-uikit] }
+  - scroll_to: { id: dav_manual_limited_networks, skip_on: [web-dom, ios-uikit, linux-gtk, linux-qt] }
   - assert_visible: { id: dav_manual_limited_networks, skip_on: [web-dom] }
   - screenshot: { name: webdav-settings, window: day.preferences, only_on: [macos-appkit] }
   - screenshot: { name: webdav-settings, skip_on: [macos-appkit, web-dom] }

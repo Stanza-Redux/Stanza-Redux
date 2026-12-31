@@ -2,7 +2,7 @@
 flow:
   - navigate: { route: library }
   - wait_for: { id: library_folders }
-  - select: { id: library_folders, index: 1 }
+  - activate: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
   - toolbar: { item: day::search, text: waistcoat }
   - assert_missing: { id: library_empty }
@@ -28,7 +28,7 @@ flow:
   - assert_missing: { id: book_webview }
   - nav_back: { only_on: [uikit, material, gtk, qt, xaml, arkui, dom] }
   - nav_back: {}
-  - select: { id: library_folders, index: 0 }
+  - activate: { id: library_folders, index: 0 }
   - wait_for: { id: library_list }
   - assert_missing: { id: library_empty }
   - select: { id: library_list, index: 0 }

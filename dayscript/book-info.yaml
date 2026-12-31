@@ -30,7 +30,7 @@ flow:
   - nav_back: { native: true, only_on: [uikit, material] }
   - nav_back: { native: true, only_on: [uikit, material] }
   - navigate: { route: library }
-  - select: { id: library_folders, index: 1 }
+  - activate: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
   - toolbar: { item: day::search, text: Alice }
   - select: { id: library_list, index: 0 }

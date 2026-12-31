@@ -186,63 +186,49 @@ fn folders(a: App, kind: Option<&'static str>) -> impl Piece {
             genres: db.folder_count("genre"),
         })
     });
-    list(
-        items(
-            || vec![Page::Recents, Page::Titles, Page::Authors, Page::Genres],
-            |p: &Page| p.key(),
-        ),
-        move |slot| {
-            // One glyph per collection; the rows recycle, so each follows the slot.
-            let glyph = |page: Page, name: day::VectorName| {
-                when(
-                    move || slot.get() == page,
-                    move || vector(name.clone()).template().frame(24., 24.).decorative(),
-                )
-            };
-            let counts = counts.clone();
-            row((
-                column((
-                    glyph(Page::Recents, res::vectors::library_recents),
-                    glyph(Page::Titles, res::vectors::library_titles),
-                    glyph(Page::Authors, res::vectors::library_authors),
-                    glyph(Page::Genres, res::vectors::library_genres),
-                ))
-                .frame(24., 24.),
-                column((
-                    label(move || slot.get().title())
-                        .font(Font::Headline)
-                        .single_line(),
-                    label(move || summary(counts.as_deref(), &slot.get()))
-                        .font(Font::Footnote)
-                        .secondary()
-                        .single_line(),
-                ))
-                .spacing(2.)
-                .align(HAlign::Leading)
-                .grow(Dimension::Both),
-                vector(res::vectors::chevron_forward)
-                    .frame(12., 24.)
-                    .decorative(),
-            ))
-            .spacing(Space::M)
-            .align(VAlign::Center)
-            .padding(Insets::symmetric(16., 10.))
-        },
-    )
-    // As tall as a name and its summary at the platform's text size, which the reader may
-    // have made larger (Android's type scale starts larger than iOS's, too).
-    .row_height(RowHeight::Automatic)
-    .on_select(move |key| {
-        if let Some(page) = [Page::Recents, Page::Titles, Page::Authors, Page::Genres]
-            .into_iter()
-            .find(|p| p.key() == key)
+    let collections = || {
+        [
+            (Page::Recents, res::vectors::library_recents__clock),
+            (Page::Titles, res::vectors::library_titles__books_vertical),
+            (Page::Authors, res::vectors::library_authors__person_2),
+            (Page::Genres, res::vectors::library_genres__tag),
+        ]
+    };
+    let open = move |key: String| {
+        // A desktop click may select the row before the list activates it.
+        if a.library_path.get_untracked().is_empty()
+            && let Some((page, _)) = collections()
+                .into_iter()
+                .find(|(page, _)| page.key() == key)
         {
             push(a, page);
         }
-    })
-    .id(id!(library_folders))
-    .grow(Dimension::Both)
-    .any()
+    };
+    let folders = list(
+        items(move || collections().to_vec(), |(page, _)| page.key()),
+        move |slot| {
+            let counts = counts.clone();
+            // Rebuild the native item when a recycled row changes collections.
+            switch(
+                move || slot.get(),
+                move |(page, icon)| {
+                    let counts = counts.clone();
+                    let current = page.clone();
+                    list_item(move || current.title())
+                        .symbol(icon.clone().symbol())
+                        .subtitle(move || summary(counts.as_deref(), &slot.get().0))
+                },
+            )
+        },
+    )
+    .on_navigate(open);
+    // Keep single-click navigation on platforms where activation requires a double click.
+    let folders = if cfg!(any(feature = "uikit", feature = "material")) {
+        folders
+    } else {
+        folders.on_select(open)
+    };
+    folders.id(id!(library_folders)).grow(Dimension::Both).any()
 }
 /// The live counts behind the top-level collections' summaries.
 struct Counts {

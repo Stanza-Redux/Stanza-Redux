@@ -88,7 +88,8 @@ pub fn favicon_url(address: &str) -> String {
         return String::new();
     }
     let path = match url.host_str() {
-        Some("www.gutenberg.org" | "gutenberg.org") => "/gutenberg/favicon.ico",
+        // Gutenberg's favicon is only 16×16. Its square logo stays sharp on high-density displays.
+        Some("www.gutenberg.org" | "gutenberg.org") => "/gutenberg/pg-logo-144x144.png",
         Some("standardebooks.org" | "www.standardebooks.org") => {
             "/images/favicons/favicon-64x64.png"
         }
@@ -878,8 +879,8 @@ mod tests {
             "example.org"
         );
         assert_eq!(
-            favicon_url("https://www.gutenberg.org/ebooks/search.opds/"),
-            "https://www.gutenberg.org/gutenberg/favicon.ico"
+            favicon_url("https://www.gutenberg.org/opds/"),
+            "https://www.gutenberg.org/gutenberg/pg-logo-144x144.png"
         );
         assert!(favicon_url("file:///tmp/catalog").is_empty());
         assert!(favicon_url("invalid").is_empty());

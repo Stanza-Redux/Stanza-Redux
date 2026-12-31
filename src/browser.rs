@@ -146,7 +146,7 @@ impl App {
             }
         });
     }
-    fn reload_catalog(self, id: u64) {
+    fn retry_catalog(self, id: u64) {
         let Some(page) = self
             .catalog_path
             .get_untracked()
@@ -218,17 +218,6 @@ impl App {
             CatalogRequest::Feed(url.clone()),
             async move { load_feed(url).await },
         );
-    }
-    /// Appends the next page of results to a loaded destination, keeping its cached feed in step.
-    fn append_results(self, page_id: u64, feed: opds::Feed) {
-        self.catalog_path.update(|path| {
-            if let Some(page) = path.iter_mut().find(|p| p.id == page_id) {
-                let mut merged = (*page.feed).clone();
-                merged.entries.extend(feed.entries);
-                merged.next = feed.next;
-                page.feed = Rc::new(merged);
-            }
-        });
     }
     pub fn manage_catalogs(self) {
         let id = self.catalog_serial.get_untracked() + 1;
@@ -430,7 +419,7 @@ pub fn view(a: App) -> impl Piece {
                                 .id(id!(catalog_error)),
                             button(res::str::retry())
                                 .prominent()
-                                .action(move || a.reload_catalog(page_id))
+                                .action(move || a.retry_catalog(page_id))
                                 .id(id!(catalog_retry)),
                             spacer(),
                         ))
@@ -442,7 +431,6 @@ pub fn view(a: App) -> impl Piece {
                             .overlay(loading(a, depth))
                             .any()
                     } else {
-                        let title = page.title();
                         let retry = retry.clone();
                         when(
                             move || found.get().is_some(),
@@ -460,7 +448,12 @@ pub fn view(a: App) -> impl Piece {
                             },
                         )
                         .otherwise(move || {
-                            results(a, page_id, page.feed.clone(), title.clone(), depth, None)
+                            // Clearing a search returns to the latest snapshot, including any
+                            // refresh or pagination since the destination first appeared.
+                            let Some(page) = current(a, page_id) else {
+                                return spacer().any();
+                            };
+                            results(a, page_id, page.feed.clone(), page.title(), depth, None).any()
                         })
                         .any()
                     }
@@ -874,92 +867,140 @@ fn found_view(
         .any(),
         Some(Found::Results(query, feed)) => {
             let title = res::str::search_results(query.as_str()).format();
-            results(
-                a,
-                page_id,
-                feed,
-                title,
-                depth,
-                Some(Rc::new(move || retry(&query))),
-            )
-            .id(id!(catalog_search_results))
-            .any()
+            results(a, page_id, feed, title, depth, Some(query))
+                .id(id!(catalog_search_results))
+                .any()
         }
     }
 }
 
-/// Search results keep their own pagination and rerun the submitted query on a pull.
+/// Only the visible list owns its requests. A pull supersedes pagination, and
+/// leaving the page or clearing a search cancels either kind of request.
+#[derive(Clone)]
+struct Results {
+    app: App,
+    page_id: u64,
+    query: Option<String>,
+    feed: Signal<Rc<opds::Feed>>,
+    fetching_more: Signal<bool>,
+    refreshing: Signal<bool>,
+    task: Rc<RefCell<Option<day::TaskHandle>>>,
+}
+
+impl Results {
+    fn new(app: App, page_id: u64, feed: Rc<opds::Feed>, query: Option<String>) -> Self {
+        let task = Rc::new(RefCell::new(None::<day::TaskHandle>));
+        Scope::current().on_cleanup({
+            let task = task.clone();
+            move || {
+                if let Some(task) = task.borrow_mut().take() {
+                    task.abort();
+                }
+            }
+        });
+        Self {
+            app,
+            page_id,
+            query,
+            feed: Signal::new(feed),
+            fetching_more: Signal::new(false),
+            refreshing: Signal::new(false),
+            task,
+        }
+    }
+
+    fn refresh(&self) {
+        let request = current(self.app, self.page_id).and_then(|page| match &self.query {
+            Some(query) => Some(CatalogRequest::Search(
+                page.feed.search.clone()?,
+                query.clone(),
+            )),
+            None => page.retry,
+        });
+        let Some(request) = request else {
+            self.refreshing.set(false);
+            return;
+        };
+        if let Some(task) = self.task.borrow_mut().take() {
+            task.abort();
+        }
+        self.fetching_more.set(false);
+        self.fetch(request, false);
+    }
+
+    fn load_more(&self) {
+        if self.fetching_more.get_untracked() || self.refreshing.get_untracked() {
+            return;
+        }
+        if let Some(url) = self.feed.get_untracked().next.clone() {
+            self.fetching_more.set(true);
+            self.fetch(CatalogRequest::Feed(url), true);
+        }
+    }
+
+    fn fetch(&self, request: CatalogRequest, append: bool) {
+        let Self {
+            app,
+            page_id,
+            feed,
+            fetching_more,
+            refreshing,
+            ..
+        } = *self;
+        let catalog = self.query.is_none();
+        *self.task.borrow_mut() = Some(day::task(async move {
+            let result = request.load().await;
+            match result {
+                Ok(page) => {
+                    let updated = if append {
+                        let mut previous = feed.get_untracked();
+                        let merged = Rc::make_mut(&mut previous);
+                        merged.entries.extend(page.entries);
+                        merged.next = page.next;
+                        previous
+                    } else {
+                        Rc::new(page)
+                    };
+                    feed.set(updated.clone());
+                    // Keep the destination and native refresh control mounted. Back and
+                    // Forward need the new feed, never a search result in its place.
+                    if catalog {
+                        app.catalog_path.update(|path| {
+                            if let Some(page) = path.iter_mut().find(|page| page.id == page_id) {
+                                page.feed = updated;
+                            }
+                        });
+                    }
+                }
+                Err(error) => app.error(error),
+            }
+            if append {
+                fetching_more.set(false);
+            } else {
+                refreshing.set(false);
+            }
+        }));
+    }
+}
+
 fn results(
     a: App,
     page_id: u64,
     feed: Rc<opds::Feed>,
     title: String,
     depth: usize,
-    refresh_search: Option<Rc<dyn Fn()>>,
+    query: Option<String>,
 ) -> impl Piece {
-    let own = refresh_search.is_none();
     let list_id = id!(catalog_list, format!("{depth}-{}", feed.title));
-    let shelves = !feed.groups.is_empty();
-    let navigation = if shelves {
-        feed.navigation.clone()
-    } else {
-        Vec::new()
-    };
-    let rows = Signal::new(feed_rows(&feed));
-    let next = Signal::new(feed.next.clone());
-    // Signals are disposed before cleanups run; keep the handle outside the reactive graph.
-    let more = Rc::new(RefCell::new(None::<day::TaskHandle>));
-    let more_loading = Signal::new(false);
-    Scope::current().on_cleanup({
-        let more = more.clone();
-        move || {
-            if let Some(task) = more.borrow_mut().take() {
-                task.abort()
-            }
-        }
-    });
-    // Further results join this page, so a long search remains one scrolling list.
-    let load_more = move || {
-        let Some(url) = next.get_untracked() else {
-            return;
-        };
-        if more_loading.get_untracked() {
-            return;
-        }
-        more_loading.set(true);
-        let task = day::task(async move {
-            match load_feed(url).await {
-                Ok(page) => {
-                    next.set(page.next.clone());
-                    rows.update(|rows| {
-                        rows.retain(|r| !matches!(r, CatalogRow::More));
-                        rows.extend(
-                            page.entries
-                                .iter()
-                                .cloned()
-                                .map(|p| CatalogRow::Book(Box::new(p))),
-                        );
-                        if page.next.is_some() {
-                            rows.push(CatalogRow::More);
-                        }
-                    });
-                    if own {
-                        a.append_results(page_id, page);
-                    }
-                }
-                Err(error) => a.error(error),
-            }
-            more_loading.set(false);
-        });
-        *more.borrow_mut() = Some(task);
-    };
-    let end_reached = load_more.clone();
-    let summary = feed_summary(&feed);
-    let icon = feed.icon.clone();
+    let results = Results::new(a, page_id, feed, query);
+    let feed = results.feed;
+    let more_loading = results.fetching_more;
+    let load_more = results.clone();
+    let end_reached = results.clone();
     let list = list(
         items(
             move || {
-                rows.get()
+                feed_rows(&feed.get())
                     .into_iter()
                     .enumerate()
                     .filter(|(_, row)| row_visible(row))
@@ -980,52 +1021,61 @@ fn results(
             .otherwise(move || catalog_row(a, slot, more_loading))
         },
     )
-    .on_select(move |i| match rows.get_untracked().get(i) {
+    .on_select(move |i| match feed_rows(&feed.get_untracked()).get(i) {
         Some(CatalogRow::Link(l)) => a.browse_named(l.url.clone(), false, l.title.clone()),
-        Some(CatalogRow::More) => load_more(),
+        Some(CatalogRow::More) => load_more.load_more(),
         Some(CatalogRow::Book(p)) => a.select_publication((**p).clone()),
         // A shelf's books and its See All button handle their own taps.
         Some(CatalogRow::Shelf(_)) | None => {}
     })
     .row_height(RowHeight::Automatic)
     // About a dozen rows ahead of the end, the next page starts loading.
-    .on_end_reached(800., end_reached)
-    .id(list_id);
-    let list = if cfg!(any(
+    .on_end_reached(800., move || end_reached.load_more());
+    if cfg!(any(
         target_os = "ios",
         target_os = "android",
         target_env = "ohos"
     )) {
-        // Reload replaces this result list (or its search stage), disposing the refresh control.
-        let refreshing = Signal::new(false);
-        pull_to_refresh(refreshing, list)
-            .on_refresh(move || {
-                if let Some(search) = &refresh_search {
-                    search();
-                } else {
-                    a.reload_catalog(page_id);
-                }
-            })
-            .id(id!(catalog_pull_refresh))
+        // Give the native refresh control one full-page scroll view. Its header
+        // travels with the rows, including on short and empty catalogs.
+        let list = list
+            .header(move || results_header(a, feed, title.clone(), depth))
+            .id(list_id);
+        pull_to_refresh(results.refreshing, list)
+            .on_refresh(move || results.refresh())
+            .id(id!(catalog_pull_refresh, depth))
             .any()
     } else {
-        list.any()
-    };
+        column((
+            results_header(a, feed, title, depth),
+            list.id(list_id).grow(Dimension::Both),
+        ))
+        .grow(Dimension::Both)
+        .overlay(loading(a, depth))
+        .any()
+    }
+}
+
+fn results_header(a: App, feed: Signal<Rc<opds::Feed>>, title: String, depth: usize) -> impl Piece {
     column((
         row((
-            covers::favicon(move || icon.clone()),
+            covers::favicon(move || feed.get().icon.clone()),
             column((
                 label(title).font(Font::Headline).single_line(),
-                label(summary)
+                label(move || feed_summary(&feed.get()))
                     .font(Font::Caption)
                     .secondary()
                     .id(id!(catalog_summary)),
-                (!feed.description.is_empty()).then(|| {
-                    label(feed.description.clone())
-                        .font(Font::Footnote)
-                        .secondary()
-                        .single_line()
-                }),
+                when(
+                    move || !feed.get().description.is_empty(),
+                    move || {
+                        label(move || feed.get().description.clone())
+                            .id(id!(catalog_description, depth))
+                            .font(Font::Footnote)
+                            .secondary()
+                            .single_line()
+                    },
+                ),
             ))
             .align(HAlign::Leading)
             .spacing(Space::XS)
@@ -1033,29 +1083,44 @@ fn results(
         ))
         .spacing(Space::M)
         .padding(Insets::symmetric(16., 6.)),
-        (!navigation.is_empty()).then(|| {
-            let links = navigation.into_iter().enumerate().collect::<Vec<_>>();
-            scroll(
-                row((each(
-                    items(move || links.clone(), |(i, _): &(usize, opds::Link)| *i),
-                    move |link| {
-                        button(move || link.get().1.title)
-                            .bordered()
-                            .action(move || {
-                                let l = link.get().1;
-                                a.browse_named(l.url, false, l.title)
-                            })
-                            .id(id!(catalog_nav, link.key()))
-                    },
-                ),))
-                .spacing(Space::S)
-                .padding(Insets::symmetric(16., 0.)),
-            )
-            .horizontal()
-            .height(44.)
-        }),
         when(
-            move || !rows.get().iter().any(row_visible),
+            move || {
+                let feed = feed.get();
+                !feed.groups.is_empty() && !feed.navigation.is_empty()
+            },
+            move || {
+                scroll(
+                    row((each(
+                        items(
+                            move || {
+                                feed.get()
+                                    .navigation
+                                    .iter()
+                                    .cloned()
+                                    .enumerate()
+                                    .collect::<Vec<_>>()
+                            },
+                            |(i, _): &(usize, opds::Link)| *i,
+                        ),
+                        move |link| {
+                            button(move || link.get().1.title)
+                                .bordered()
+                                .action(move || {
+                                    let l = link.get().1;
+                                    a.browse_named(l.url, false, l.title)
+                                })
+                                .id(id!(catalog_nav, link.key()))
+                        },
+                    ),))
+                    .spacing(Space::S)
+                    .padding(Insets::symmetric(16., 0.)),
+                )
+                .horizontal()
+                .height(44.)
+            },
+        ),
+        when(
+            move || !feed_rows(&feed.get()).iter().any(row_visible),
             || {
                 label(res::str::catalog_no_results())
                     .secondary()
@@ -1063,10 +1128,7 @@ fn results(
                     .id(id!(catalog_empty))
             },
         ),
-        list.grow(Dimension::Both),
     ))
-    .grow(Dimension::Both)
-    .overlay(loading(a, depth))
 }
 fn catalog_row(
     a: App,

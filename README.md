@@ -200,10 +200,14 @@ Catalog sources show a favicon and, below the name, the published description of
 (no third-party favicon service), share the bounded cover cache, and fall back to bundled
 artwork when unavailable (distinct motifs for the built-in sources, a globe for custom catalogs).
 The built-in sources currently deny cross-origin favicon fetches, so web uses this fallback. Feed pages honor Atom/OPDS 2 icon links and show the published
-summary, result counts, and navigation descriptions. Pull down on a mobile catalog list to refresh it. If a feed fails to load, choose **Try again**.
+summary, result counts, and navigation descriptions. On mobile, pull down at the top of a
+catalog or its search results to refresh the current list. The previous results stay visible
+until the new ones arrive. If a refresh fails, pull again to retry. If a catalog fails to
+open, choose **Try again**.
 The root offers Add when the saved catalog list is empty.
 
-The Project Gutenberg default uses its [OPDS 2 feed](https://www.gutenberg.org/opds/).
+The Project Gutenberg default uses its [OPDS 2 feed](https://www.gutenberg.org/opds/)
+and [144×144 catalog logo](https://www.gutenberg.org/gutenberg/pg-logo-144x144.png).
 Existing libraries that still follow this default switch from the old Atom feed when
 Stanza next fetches the catalog list. Reader-added and renamed subscriptions stay unchanged,
 and removed defaults stay removed. Native requests include the contact
@@ -249,9 +253,10 @@ Each catalog has a stable `id`, an OPDS `url`, localized `name` and `description
 `locales` (BCP 47 language ranges). `enabled` defaults to true. Set it to false to withdraw a
 managed default; setting it back to true restores it on the next successful launch fetch.
 Catalogs the reader added or renamed remain theirs, and a reader-deleted default stays deleted.
-Downloaded books are unaffected. The top-level Project Gutenberg catalog
-(`project-gutenberg`) is enabled for every locale. The overlapping Russian-specific default
-(`gutenberg-ru`) is disabled; its configuration remains available for remote re-enablement.
+Downloaded books are unaffected. Project Gutenberg (`project-gutenberg`) is currently the
+only enabled default in every locale. Standard Ebooks (`standard-ebooks`) and Ebooks Gratuits
+(`ebooks-gratuits`) are temporarily disabled. The Russian-specific default (`gutenberg-ru`)
+also remains disabled.
 To suspend the top-level catalog during an outage, set its `enabled` field to false and
 publish the website; restore it by setting the field back to true.
 

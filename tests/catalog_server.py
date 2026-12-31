@@ -47,6 +47,7 @@ def test_cover(index):
     return b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
 CANCELLED = {'feed': 0, 'cover': 0}
 COUNTS_LOCK = threading.Lock()
+REFRESHES = {}
 RETRY_ATTEMPTS = 0
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -80,12 +81,30 @@ class Handler(BaseHTTPRequestHandler):
         elif path == '/favicon.ico':
             data, mime = test_cover(2), 'image/png'
         elif path == '/retry-fixture':
-            with COUNTS_LOCK: RETRY_ATTEMPTS = 0
+            with COUNTS_LOCK:
+                RETRY_ATTEMPTS = 0
+                REFRESHES.clear()
             mime = 'application/opds+json'
             data = json.dumps({'metadata': {'title': 'Recovery fixture', 'description': 'Synthetic catalog for refresh and retry.'}, 'navigation': [
                 {'title': 'Recoverable catalog', 'description': 'A synthetic temporary failure', 'href': '/recover'},
                 {'title': 'Empty catalog', 'href': '/empty'},
+                {'title': 'Refresh catalog', 'href': '/refresh-catalog'},
             ]}).encode()
+        elif path in ('/refresh-catalog', '/refresh-search'):
+            # Keep the previous list visible long enough to detect a spurious pop or loading page.
+            with COUNTS_LOCK:
+                version = REFRESHES.get(self.path, 0) + 1
+                REFRESHES[self.path] = version
+            if version > 1:
+                time.sleep(2)
+            title = 'Refresh catalog' if path == '/refresh-catalog' else 'Refresh search'
+            mime = 'application/opds+json'
+            data = json.dumps({
+                'metadata': {'title': title, 'description': f'{title} version {version}'},
+                'links': [{'rel': 'search', 'href': '/refresh-search?q={searchTerms}',
+                           'type': 'application/opds+json', 'templated': True}],
+                'navigation': [{'title': f'Item {i}', 'href': '/empty'} for i in range(version)],
+            }).encode()
         elif path == '/recover':
             with COUNTS_LOCK:
                 RETRY_ATTEMPTS += 1

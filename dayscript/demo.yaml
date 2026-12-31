@@ -9,7 +9,7 @@ flow:
   - close_window: { window: day.preferences }
   - navigate: { route: library }
   - screenshot: { name: library }
-  - select: { id: library_folders, index: 1 }
+  - activate: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
   - toolbar: { item: day::search, text: Alice }
   - select: { id: library_list, index: 0 }
@@ -54,7 +54,7 @@ flow:
   - wait_for: { id: catalog_sources }
   - screenshot: { name: catalogs }
   - navigate: { route: library }
-  - select: { id: library_folders, index: 0 }
+  - activate: { id: library_folders, index: 0 }
   - wait_for: { id: library_list }
   - select: { id: library_list, index: 0 }
   - wait_for: { id: open_local_book }

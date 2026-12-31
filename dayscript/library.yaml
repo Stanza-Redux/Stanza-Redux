@@ -7,7 +7,7 @@ flow:
   - assert_missing: { id: library_empty }
   - toolbar: { item: day::search, text: '' }
   - wait_for: { id: library_folders }
-  - select: { id: library_folders, index: 1 }
+  - activate: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
   - toolbar: { item: day::search, text: Alice }
   - assert_missing: { id: library_empty }
@@ -21,7 +21,7 @@ flow:
   - assert_not_presented: {}
   - nav_back: { only_on: [uikit, material, gtk, qt, xaml, arkui, dom] }
   - nav_back: {}
-  - select: { id: library_folders, index: 0 }
+  - activate: { id: library_folders, index: 0 }
   - wait_for: { id: library_list }
   - screenshot: { name: library-recents }
   - select: { id: library_list, index: 0 }
@@ -37,7 +37,7 @@ flow:
   - nav_back: { only_on: [uikit, material, gtk, qt, xaml, arkui, dom] }
   - nav_back: {}
   - wait_for: { id: library_folders }
-  - select: { id: library_folders, index: 2 }
+  - activate: { id: library_folders, index: 2 }
   - wait_for: { id: library_authors }
   - screenshot: { name: library-authors }
   - select: { id: library_authors, index: 0 }
@@ -45,7 +45,7 @@ flow:
   - screenshot: { name: library-author-books }
   - nav_back: {}
   - nav_back: {}
-  - select: { id: library_folders, index: 3 }
+  - activate: { id: library_folders, index: 3 }
   - wait_for: { id: library_genres }
   - screenshot: { name: library-genres }
   - select: { id: library_genres, index: 0 }
@@ -53,7 +53,7 @@ flow:
   - screenshot: { name: library-genre-books }
   - nav_back: {}
   - nav_back: {}
-  - select: { id: library_folders, index: 1 }
+  - activate: { id: library_folders, index: 1 }
   - wait_for: { id: library_list }
   - toolbar: { item: day::search, text: NoSuchFixtureBook }
   - screenshot: { name: library-empty-search }

@@ -10,7 +10,22 @@ flow:
   - tap: { id: catalog_editor_save }
   - wait_for: { id: catalog_list:1-Recovery%20fixture }
   - wait_for: { id: 'catalog_cover:32-http%3A%2F%2F127.0.0.1%3A18765%2Ffavicon.ico' }
-  - toggle: { id: catalog_pull_refresh, value: true, only_on: [uikit, material, arkui] }
+  # Refresh a nested destination, including a search, with the old list still on screen.
+  - select: { id: catalog_list:1-Recovery%20fixture, index: 2, only_on: [uikit, material, arkui] }
+  - wait_for: { id: catalog_list:2-Refresh%20catalog, only_on: [uikit, material, arkui] }
+  - toggle: { id: catalog_pull_refresh:2, value: true, only_on: [uikit, material, arkui] }
+  - assert_missing: { id: catalog_loading, only_on: [uikit, material, arkui] }
+  - assert_text: { id: catalog_description:2, text: "Refresh catalog version 1", only_on: [uikit, material, arkui] }
+  - assert_text: { id: catalog_description:2, text: "Refresh catalog version 2", timeout_secs: 15, only_on: [uikit, material, arkui] }
+  - toolbar: { item: day::search, text: 'Alice', submit: true, only_on: [uikit, material, arkui] }
+  - wait_for: { id: catalog_search_results, only_on: [uikit, material, arkui] }
+  - toggle: { id: catalog_search_results, value: true, only_on: [uikit, material, arkui] }
+  - assert_missing: { id: catalog_searching, only_on: [uikit, material, arkui] }
+  - assert_text: { id: catalog_description:2, text: "Refresh search version 1", only_on: [uikit, material, arkui] }
+  - assert_text: { id: catalog_description:2, text: "Refresh search version 2", timeout_secs: 15, only_on: [uikit, material, arkui] }
+  - toolbar: { item: day::search, text: '', only_on: [uikit, material, arkui] }
+  - assert_text: { id: catalog_description:2, text: "Refresh catalog version 2", only_on: [uikit, material, arkui] }
+  - nav_back: { only_on: [uikit, material, arkui] }
   - wait_for: { id: catalog_list:1-Recovery%20fixture }
   - select: { id: catalog_list:1-Recovery%20fixture, index: 0 }
   - wait_for: { id: catalog_error }

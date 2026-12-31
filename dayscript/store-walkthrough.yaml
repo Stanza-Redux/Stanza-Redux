@@ -513,7 +513,7 @@ flow:
 - wait_for:
     id: library_folders
     timeout_secs: 30
-- select:
+- activate:
     id: library_folders
     index: 1
 - wait_for:
