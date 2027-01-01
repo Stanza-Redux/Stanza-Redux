@@ -130,31 +130,14 @@ fn layout(store: WebDavStore, grouped: bool) -> Result<WebDavStore> {
     }
 }
 async fn descriptor(store: &dyn Store, existing: Option<&Identity>) -> Result<SyncSpace> {
-    let dir = ["stanza-redux-v1".into()];
-    let name = "library.json";
-    if existing.is_none() {
-        store.ensure_directory(&dir).await?;
-    }
-    let bytes = match store.get(&dir, name).await? {
-        Some(bytes) => bytes,
-        None if existing.is_none() => {
-            let new = SyncSpace::new(PROFILE)?;
-            let outcome = store.create(&dir, name, new.to_bytes()?).await;
-            match store.get(&dir, name).await? {
-                Some(bytes) => bytes,
-                None => {
-                    outcome?;
-                    return Err(Error::Integrity);
-                }
-            }
-        }
-        None => return Err(Error::WrongSpace),
-    };
-    let space = SyncSpace::from_bytes(&bytes)?;
-    if space.profile != PROFILE || existing.is_some_and(|i| i.space != space) {
-        return Err(Error::WrongSpace);
-    }
-    Ok(space)
+    SyncSpace::named(
+        store,
+        &["stanza-redux-v1".into()],
+        "library.json",
+        PROFILE,
+        existing,
+    )
+    .await
 }
 async fn connect(url: String, folder: String, username: String, password: String) -> Attempt {
     let local = |e: Error| Failure::sync(Stage::Account, &e);
@@ -263,7 +246,7 @@ async fn metadata(replica: &Replica, store: &dyn Store) -> Result<()> {
             }
             other => other?,
         };
-        if !report.uploads_deferred && !report.downloads_deferred && report.pending_deletions == 0 {
+        if !report.has_more_work() {
             deletion::after_exchange(replica, store).await?;
             return Ok(());
         }

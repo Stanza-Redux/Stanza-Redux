@@ -2,28 +2,8 @@
 //! Coalesce local reading edits without waiting for bulk EPUB transfers.
 use super::*;
 
-#[derive(Default)]
-struct Requests {
-    running: bool,
-    pending: bool,
-}
-impl Requests {
-    fn request(&mut self) -> bool {
-        self.pending = true;
-        !std::mem::replace(&mut self.running, true)
-    }
-    fn begin(&mut self) {
-        self.pending = false;
-    }
-    fn again(&mut self) -> bool {
-        if self.pending {
-            true
-        } else {
-            self.running = false;
-            false
-        }
-    }
-}
+use day_sync::schedule::Requests;
+
 thread_local! { static REQUESTS: RefCell<Requests> = RefCell::default(); }
 
 fn allowed() -> bool {

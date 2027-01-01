@@ -146,6 +146,10 @@ devices use the same title-based filenames in `day-fs/books/`. For example, a bo
 gets a short content-ID suffix. Devices agree on the spelling even when the server
 distinguishes names that differ only in capitalization or Unicode normalization. The file identity stays stable for bookmarks and progress.
 
+Stanza uses day-sync’s transactional replica for the catalog. The shared descriptor
+binds a returning device to its original library. Reading edits made during a sync
+queue one more pass. Bulk EPUB transfers run separately from these metadata updates.
+
 New libraries keep replication records and metadata in `.sync/`. WebDAV clients that hide
 dot-prefixed folders show only the browsable `books/` folder. Existing libraries keep
 their journal location and publish readable EPUBs on sync, including books held only
